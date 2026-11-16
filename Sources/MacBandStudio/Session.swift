@@ -62,6 +62,9 @@ final class Session: ObservableObject {
     @Published var tuneWorking: Set<UUID> = []          // audio clips being analyzed or re-rendered
     @Published var selectedTagID: UUID?
     @Published var renamingTagID: UUID?             // set to ask for a tag's name
+    /// Hear the tempo of what is played while recording and set the song to it (see `detectTempo`).
+    @Published var detectTempoOnRecord = UserDefaults.standard.bool(forKey: "detectTempoOnRecord") { didSet { UserDefaults.standard.set(detectTempoOnRecord, forKey: "detectTempoOnRecord") } }
+    var recordedNoteIDs: [UUID] = []                // the notes of the take being recorded
     var recorder: AudioRecorder?
     @Published var countdown: String?               // the count shown before recording starts ("4/4" … "1/4")
     var countdownTask: Task<Void, Never>?
@@ -518,6 +521,7 @@ final class Session: ObservableObject {
         let begin = { [self] in
             if audio { startAudioRecording(); return }
             transport.isRecording = true
+            recordedNoteIDs = []
             if !engine.isPlaying { play() }
         }
         if engine.isPlaying { begin() } else { startCountdown(then: begin) }       // a count of one bar before it starts, unless the song is already running
@@ -581,6 +585,7 @@ final class Session: ObservableObject {
         modify { p in
             let cs = p.tracks[ti].clips[idx].start
             let n = Note(pitch: pitch, start: start - cs, length: max(0.0625, end - start), velocity: vel)
+            self.recordedNoteIDs.append(n.id)
             p.tracks[ti].clips[idx].notes.append(n)
             p.tracks[ti].clips[idx].fitLengthToNotes(minBeats: bar, quantum: bar)
         }
@@ -593,6 +598,7 @@ final class Session: ObservableObject {
         for (pitch, on) in recording { addRecordedNote(trackID: t.id, pitch: pitch, start: on.beat, end: now, vel: on.vel) }
         recording.removeAll()
         transport.isRecording = false
+        if detectTempoOnRecord { detectTempo(of: Set(recordedNoteIDs)) }
     }
 
 

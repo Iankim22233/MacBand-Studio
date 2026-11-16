@@ -65,6 +65,7 @@ if CommandLine.arguments.contains("--videotest") { exit(MainActor.assumeIsolated
 if CommandLine.arguments.contains("--slideplugintest") { exit(MainActor.assumeIsolated { SlidePluginTest.run() }) }
 if CommandLine.arguments.contains("--countdowntest") { exit(MainActor.assumeIsolated { CountdownTest.run() }) }
 if CommandLine.arguments.contains("--tagtest") { exit(MainActor.assumeIsolated { TagTest.run() }) }
+if CommandLine.arguments.contains("--tempotest") { exit(MainActor.assumeIsolated { TempoTest.run() }) }
 if CommandLine.arguments.contains("--tunetest") {
     MainActor.assumeIsolated { TuneTest.run() }
     exit(0)
