@@ -60,6 +60,8 @@ final class Session: ObservableObject {
     @Published var selectedTuneNoteIDs: Set<UUID> = []
     @Published var tuneSplitTool = false
     @Published var tuneWorking: Set<UUID> = []          // audio clips being analyzed or re-rendered
+    @Published var selectedTagID: UUID?
+    @Published var renamingTagID: UUID?             // set to ask for a tag's name
     var recorder: AudioRecorder?
     @Published var countdown: String?               // the count shown before recording starts ("4/4" … "1/4")
     var countdownTask: Task<Void, Never>?
