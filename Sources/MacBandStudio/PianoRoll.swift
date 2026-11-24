@@ -501,7 +501,7 @@ final class PianoRollView: PlatformView {
         var lastSlide: [UUID: UUID] = [:]                  // base note → the slide before this one
         var out: [UUID: (base: Note, from: Int, until: Double)] = [:]
         for n in notes.filter({ $0.isSlide }).sorted(by: { $0.start < $1.start }) {
-            guard let src = normals.last(where: { $0.start <= n.start + 1e-6 && $0.end > n.start + 1e-6 }) else { continue }
+            guard let src = Note.source(of: n, normals: normals) else { continue }
             if let prev = lastSlide[src.id] { out[prev]?.until = n.start }          // the next glide takes over from there
             out[n.id] = (src, reached[src.id] ?? src.pitch, max(src.end, n.end))
             reached[src.id] = n.pitch
@@ -794,7 +794,7 @@ final class PianoRollView: PlatformView {
                 // the neighbouring slide that touches the edge being dragged, and the note this slide glides
                 linkedOrig = zone != .start ? all.first { $0.isSlide && $0.id != n.id && abs($0.start - n.end) < 1e-6 }
                                           : all.first { $0.isSlide && $0.id != n.id && abs($0.end - n.start) < 1e-6 }
-                anchorOrig = all.last { !$0.isSlide && $0.start <= n.start + 1e-6 && $0.end > n.start + 1e-6 }
+                anchorOrig = Note.source(of: n, normals: all.filter { !$0.isSlide })
             }
             return
         }
