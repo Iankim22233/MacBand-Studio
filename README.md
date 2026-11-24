@@ -125,6 +125,7 @@ clip, and the arrangement shows a strip of its frames with the waveform over it.
 and shows nothing where no video clip is. It is a small floating panel that stays above MacBand's windows and doesn't take the focus
 when you click it, so you can keep working in the main window with the picture in view (drag it anywhere, resize it by its edges;
 **View ▸ Keep Video on Top** turns the floating off). It remembers where you left it. The video files are kept with the project (next to it in the “… Audio” folder).
+A video this Mac can't decode (AV1 from YouTube, on a Mac without an AV1 decoder, for example) is converted to H.264 when you import it, if ffmpeg is installed (`brew install ffmpeg`); without ffmpeg you get a message saying so, instead of a black picture.
 Not yet: exporting the picture together with the bounce.
 
 ## Count-in before recording
