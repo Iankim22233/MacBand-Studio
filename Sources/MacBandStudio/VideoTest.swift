@@ -204,6 +204,12 @@ enum VideoTest {
             VideoWindow.shared.setOnTop(false)
             check(panel.level == .normal, "Keep Video on Top off lets it sit with the other windows")
             VideoWindow.shared.setOnTop(true)
+            panel.performClose(nil)                                       // the close button
+            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+            check(!panel.isVisible, "the close button closes the Video window")
+            VideoWindow.shared.show(s)                                    // View ▸ Video Window
+            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+            check(panel.isVisible, "…and View ▸ Video Window opens it again")
             panel.orderOut(nil); main.orderOut(nil)
         }
         // an AV1 video (which a Mac without an AV1 decoder can't play) is converted to H.264 when it is imported

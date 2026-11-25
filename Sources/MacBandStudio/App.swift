@@ -77,7 +77,7 @@ struct MacBandApp: App {
                 Toggle("Detect the Tempo of What I Play", isOn: Binding(get: { session.detectTempoOnRecord }, set: { session.detectTempoOnRecord = $0 }))
                 Button("Detect Tempo of the Selected Notes") { session.detectTempo(of: session.selectedNoteIDs.isEmpty ? nil : session.selectedNoteIDs) }
             }
-            CommandMenu("View") {
+            CommandGroup(after: .toolbar) {           // inside the system View menu (a second menu named View sat next to it)
                 Button("Visualizer Window") { VisualizerWindow.shared.show(session) }.keyboardShortcut("v", modifiers: [.command, .option])
                 Button("3D Stage Window") { JamWindow.shared.show(session) }.keyboardShortcut("j", modifiers: [.command, .option])
                 Button("Video Window") { VideoWindow.shared.show(session) }.keyboardShortcut("m", modifiers: [.command, .option])
