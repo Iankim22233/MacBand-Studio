@@ -65,6 +65,7 @@ final class Session: ObservableObject {
     /// Hear the tempo of what is played while recording and set the song to it (see `detectTempo`).
     @Published var detectTempoOnRecord = UserDefaults.standard.bool(forKey: "detectTempoOnRecord") { didSet { UserDefaults.standard.set(detectTempoOnRecord, forKey: "detectTempoOnRecord") } }
     var recordedNoteIDs: [UUID] = []                // the notes of the take being recorded
+    @Published var newTagPending = false            // …and the tag was only just placed: the question is whether to keep it
     var recorder: AudioRecorder?
     @Published var countdown: String?               // the count shown before recording starts ("4/4" … "1/4")
     var countdownTask: Task<Void, Never>?
