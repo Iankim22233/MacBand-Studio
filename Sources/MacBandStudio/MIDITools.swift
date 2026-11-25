@@ -350,6 +350,7 @@ enum MIDIToolsTest {
             check(MIDITools.transition(&same, ids: [same[1].id], after: false, glide: 0.25) == 0, "a note of the same pitch has nothing to glide")
             var lonely = [N(60, 0, 1)]
             check(MIDITools.transition(&lonely, ids: [lonely[0].id], after: true, glide: 0.25) == 0, "nothing after it, nothing happens")
+        }
         // a loop that plays a set number of times, then the song goes on
         do {
             var lp = Project(); lp.tempo = 120
