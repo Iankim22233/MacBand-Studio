@@ -163,6 +163,13 @@ one for the whole mix (−32 cents is the same as A = 432 Hz). Double-click the 
 (sent with every note, so it works whatever the playback position, and the plug-in's bend range is widened if a slide needs more), which keeps
 slides working on top of the tuning; the master tune runs the whole mix through a pitch shifter that is bypassed while it is 0. Tuning is saved
 with the project and is in bounces. `--centstest` measures the pitch that comes out (including Vital).
+## Loop count
+
+Drag in the strip above the ruler to set a loop and press **Loop** (L) to play it. By default it loops for ever. **Right-click the loop strip** to
+choose how many times it plays before the song goes on past it: **Loop for Ever**, **2, 4 or 8 Times, Then Play On**, or **Loop a Set Number of
+Times…** to type your own number (0 or empty = for ever). A loop with a set number shows **×N** on the strip. The count is saved with the
+project; the first time through counts as one, so 3 plays the loop three times and then continues with the rest of the song (MIDI, audio clips
+and tempo changes all follow).
 
 ## Levels: Trim, Auto Balance, Bass
 
