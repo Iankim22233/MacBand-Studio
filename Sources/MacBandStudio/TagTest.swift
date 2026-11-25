@@ -15,6 +15,8 @@ enum TagTest {
         s.project = DemoSong.make()
         let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
         let a = ArrangementState()
+        a.showTempo = true                                        // (the tempo lane is hidden by default)
+        defer { UserDefaults.standard.removeObject(forKey: "showTempoLane") }
         let tl = TimelineView(session: s, state: a)
         tl.frame = NSRect(x: 0, y: 0, width: 1000, height: 400)
         win.contentView!.addSubview(tl)
