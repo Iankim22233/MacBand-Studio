@@ -46,8 +46,8 @@ extension Project {
                         notes.append(m)
                     }
                     if pass > 0 {
-                        let normals = notes.filter { !$0.isSlide }
-                        notes.removeAll { n in n.isSlide && Note.source(of: n, normals: normals) == nil }
+                        let sources = Note.assignSources(notes)
+                        notes.removeAll { n in n.isSlide && sources[n.id] == nil }
                     }
                     nc.notes = notes
                     out.append(nc)

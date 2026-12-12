@@ -63,6 +63,38 @@ struct Note: Codable, Identifiable, Hashable {
         if let b = slide.slideBase, let n = normals.first(where: { $0.id == b && sounding($0) }) { return n }
         return normals.last(where: sounding)
     }
+
+    /// The note each slide of a pattern glides. A slide made for a note keeps it. Of the others, one slide on its own glides the last
+    /// note sounding when it starts (as `source(of:normals:)`); slides that overlap in time (two voices sliding together) are shared out
+    /// over the notes sounding then, the lowest slide to the lowest of the highest notes, and so on up, so each voice glides its own note
+    /// instead of every slide landing on the same one.
+    static func assignSources(_ notes: [Note]) -> [UUID: Note] {
+        let normals = notes.filter { !$0.isSlide }.sorted { ($0.start, $0.pitch) < ($1.start, $1.pitch) }
+        func sounding(_ n: Note, at t: Double) -> Bool { n.start <= t + 1e-6 && n.end > t + 1e-6 }
+        var out: [UUID: Note] = [:]
+        var loose: [Note] = []
+        for s in notes where s.isSlide {
+            if let b = s.slideBase, let n = normals.first(where: { $0.id == b && sounding($0, at: s.start) }) { out[s.id] = n } else { loose.append(s) }
+        }
+        loose.sort { ($0.start, $0.pitch) < ($1.start, $1.pitch) }
+        var i = 0
+        while i < loose.count {
+            var group = [loose[i]], groupEnd = loose[i].end
+            var j = i + 1
+            while j < loose.count, loose[j].start < groupEnd - 1e-6 { group.append(loose[j]); groupEnd = max(groupEnd, loose[j].end); j += 1 }
+            i = j
+            if group.count == 1 { out[group[0].id] = source(of: group[0], normals: normals); continue }
+            let cands = normals.filter { sounding($0, at: group[0].start) }.sorted { $0.pitch < $1.pitch }
+            let k = min(group.count, cands.count)
+            guard k > 0 else { continue }
+            let chosen = Array(cands.suffix(k))
+            for (idx, s) in group.sorted(by: { ($0.pitch, $0.start) < ($1.pitch, $1.start) }).enumerated() {
+                let n = chosen[min(idx, k - 1)]
+                out[s.id] = sounding(n, at: s.start) ? n : source(of: s, normals: normals)
+            }
+        }
+        return out
+    }
 }
 
 struct AutoPoint: Codable, Identifiable, Hashable {

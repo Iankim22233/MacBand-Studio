@@ -64,9 +64,9 @@ enum MIDIFile {
         var need = Int(detune.rounded(.up))
         for clip in track.clips {
             for n in clip.notes { if let v = n.vibrato { need = max(need, Int((v.depth / 100).rounded(.up))) } }          // the wobble has to fit in the range too
-            let normals = clip.notes.filter { !$0.isSlide }
+            let sources = Note.assignSources(clip.notes)
             for n in clip.notes where n.isSlide {
-                guard let src = Note.source(of: n, normals: normals) else { continue }
+                guard let src = sources[n.id] else { continue }
                 need = max(need, Int((Double(abs(n.pitch - src.pitch)) + detune).rounded(.up)))
             }
         }
@@ -112,9 +112,8 @@ enum MIDIFile {
             let normals = notes.filter { !$0.isSlide }
 
             // Slide notes attach to the normal note sounding when they begin.
-            func source(of n: Note) -> Note? {
-                Note.source(of: n, normals: normals)
-            }
+            let sourceMap = Note.assignSources(notes)
+            func source(of n: Note) -> Note? { sourceMap[n.id] }
             var consumedSlides = Set<UUID>()
             for n in notes where n.isSlide && source(of: n) != nil { consumedSlides.insert(n.id) }
 
@@ -133,24 +132,54 @@ enum MIDIFile {
             for n in notes where consumedSlides.contains(n.id) {
                 if let src = source(of: n) { bySource[src.id, default: []].append(n); sourceOf[src.id] = src }
             }
+            // Each source note has its own glide: ramps from where it was to where its slide points, one after the other, until the note
+            // is done. The notes of a track share one pitch bend, so when several notes glide together the bend is the mean of their glides
+            // (equal glides, as two voices going up an octave together, come out exact).
+            struct Glide { var src: Note; var segs: [(t0: Double, len: Double, from: Double, to: Double)]; var reset: Double }
+            var glides: [Glide] = []
             for (sid, slides) in bySource {
                 guard let src = sourceOf[sid] else { continue }
-                var cur = 0.0
-                for s in slides.sorted(by: { $0.start < $1.start }) {
+                var cur = 0.0, free = -Double.infinity                  // where the pitch is, and when the last ramp ended
+                var segs: [(t0: Double, len: Double, from: Double, to: Double)] = []
+                for s in slides.sorted(by: { ($0.start, $0.pitch) < ($1.start, $1.pitch) }) {
                     let target = min(Double(range), max(-Double(range), Double(s.pitch - src.pitch)))
-                    let t0 = base + s.start
-                    let steps = max(6, Int((s.length * 12).rounded()))
-                    for i in 0...steps {
-                        let f = Double(i) / Double(steps)
-                        let semis = cur + (target - cur) * f
-                        add(ticks(t0 + s.length * f), 0, bend(semis + detune))
-                    }
-                    cur = target
+                    let t0 = max(base + s.start, free)                  // slides stacked on one note go one after the other
+                    let len = max(0.0625, base + s.end - t0)
+                    segs.append((t0, len, cur, target))
+                    cur = target; free = t0 + len
                 }
-                // Return to centre just before the next normal note (or shortly after this one ends)
+                // Back to centre just before the next normal note (or shortly after this one ends)
                 let nextStart = normals.filter { $0.start >= src.end - 1e-6 && $0.id != src.id }.map { $0.start }.min()
                 let resetBeat = base + (nextStart.map { max(src.end, $0 - 0.01) } ?? (src.end + 2))
-                add(ticks(resetBeat), 0, bend(detune))
+                glides.append(Glide(src: src, segs: segs, reset: max(resetBeat, free)))
+            }
+            if !glides.isEmpty {
+                func offset(_ g: Glide, at t: Double) -> Double {
+                    guard let first = g.segs.first, t >= first.t0 else { return 0 }
+                    for s in g.segs where t <= s.t0 + s.len + 1e-9 { return s.from + (s.to - s.from) * min(1, max(0, (t - s.t0) / s.len)) }
+                    return g.segs.last!.to
+                }
+                var at = Set<Int>()
+                for g in glides {
+                    for s in g.segs {
+                        let steps = max(6, Int((s.len * 12).rounded()))
+                        for i in 0...steps { at.insert(ticks(s.t0 + s.len * Double(i) / Double(steps))) }
+                    }
+                    at.insert(ticks(g.reset)); at.insert(ticks(base + g.src.start))
+                }
+                var last = bendValue(detune, range: range)
+                for tick in at.sorted() {
+                    let t = Double(tick) / Double(ppq)
+                    // the bend at this moment: first as the glides stand (one that finishes as its note ends still gets its last step), then
+                    // with the glides whose notes are over taken out
+                    for endsHere in [false, true] {
+                        if endsHere && !glides.contains(where: { ticks($0.reset) == tick }) { break }
+                        let present = glides.filter { tick >= ticks(base + $0.src.start) && (endsHere ? tick < ticks($0.reset) : tick <= ticks($0.reset)) }
+                        let total = present.isEmpty ? 0 : present.map { offset($0, at: t) }.reduce(0, +) / Double(present.count)
+                        let v = bendValue(total + detune, range: range)
+                        if v != last { add(tick, 0, bend(total + detune)); last = v }
+                    }
+                }
             }
 
             // Volume automation → CC7 (export only; live playback drives the mixer fader instead)

@@ -375,6 +375,37 @@ enum MIDIToolsTest {
             let items = AudioSchedule.items(lp, track: lp.tracks[0], startBeat: 0, delay0: 0)
             check(items.map { Int($0.delay.rounded()) } == [0, 2, 3, 4] && abs(Double(items.last?.frames ?? 0) / 44100 - 2) < 0.01, "audio: the loop's sound plays three times, then the rest (starting at 0, 2, 3 and 4 s)")
         }
+        // slides at the same spot: two voices sliding together, and slides stacked on one note
+        do {
+            func semis(_ e: MIDIFile.Ev, _ range: Int) -> Double { (Double(Int(e.bytes[1]) | (Int(e.bytes[2]) << 7)) - 8192) / 8192 * Double(range) }
+            func bends(_ notes: [Note]) -> [(tick: Int, v: Double)] {
+                var t = Track(name: "t", colorIndex: 0); var c = Clip(name: "c", start: 0, length: 16); c.notes = notes; t.clips = [c]; t.bendRange = 12
+                return MIDIFile.trackEvents(t, channel: 0, forExport: false).filter { $0.bytes.first == 0xE0 }.sorted { $0.tick < $1.tick }.map { ($0.tick, semis($0, 12)) }
+            }
+            // two voices (53 and 69), each with a slide up an octave (65 and 81), the second starting a little later
+            var lowV = N(53, 0, 1.375), highV = N(69, 0, 1.375)
+            var s1 = N(65, 0, 0.75); s1.isSlide = true
+            var s2 = N(81, 0.25, 0.75); s2.isSlide = true
+            let voices = [lowV, highV, s1, s2]
+            let src = Note.assignSources(voices)
+            check(src[s1.id]?.pitch == 53 && src[s2.id]?.pitch == 69, "two voices sliding together: the lower slide glides the lower note, the upper slide the upper")
+            let vb = bends(voices)
+            check(abs((vb.map { $0.v }.max() ?? 0) - 12) < 0.01 && (vb.map { $0.v }.min() ?? 0) > -0.01, String(format: "…both go up an octave together, with no dip on the way (%.2f … %.2f)", vb.map { $0.v }.min() ?? 0, vb.map { $0.v }.max() ?? 0))
+            let rising = vb.prefix { $0.v < 11.99 }
+            check(zip(rising, rising.dropFirst()).allSatisfy { $1.v >= $0.v - 0.01 }, "…rising smoothly, never jumping back")
+            lowV.pitch = 53; highV.pitch = 69
+            // slides stacked on one note, overlapping in time: they go one after the other
+            var a = N(62, 1, 1), b = N(64, 1.5, 1); a.isSlide = true; b.isSlide = true
+            let one = [N(60, 0, 4), a, b]
+            let ob = bends(one)
+            check(abs((ob.map { $0.v }.max() ?? 0) - 4) < 0.01 && (ob.map { $0.v }.min() ?? 0) > -0.01, "overlapping slides on one note end on the last one's note (+4)")
+            let up = ob.prefix { $0.v < 3.99 }
+            check(zip(up, up.dropFirst()).allSatisfy { $1.v >= $0.v - 0.01 }, "…one ramp after the other, no jumps")
+            // slides at exactly the same spot on one note, same length
+            var c1 = N(64, 1, 1), c2 = N(67, 1, 1); c1.isSlide = true; c2.isSlide = true
+            check((bends([N(60, 0, 4), c1, c2]).map { $0.v }.max() ?? 0) > 6.9, "two slides on top of each other still end on the last (+7)")
+        }
+
         // vibrato: a sine of pitch bend over the note
         do {
             func semis(_ e: MIDIFile.Ev, _ range: Int) -> Double { (Double(Int(e.bytes[1]) | (Int(e.bytes[2]) << 7)) - 8192) / 8192 * Double(range) }
