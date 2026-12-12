@@ -696,7 +696,7 @@ final class AudioEngine {
 
     private func reloadSequenceNow(_ project: Project, metronome: Bool) {
         slideRanges = [:]
-        for t in project.tracks where t.instrument.plugin != nil && (t.tuneCents != 0 || t.clips.contains(where: { $0.notes.contains { $0.isSlide } })) {
+        for t in project.tracks where t.instrument.plugin != nil && (t.tuneCents != 0 || t.clips.contains(where: { $0.notes.contains { $0.isSlide || $0.vibrato != nil } })) {
             slideRanges[t.id] = MIDIFile.effectiveBendRange(t)
         }
         for id in slideRanges.keys { applySlideRange(id) }

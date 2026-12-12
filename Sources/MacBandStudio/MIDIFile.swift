@@ -63,6 +63,7 @@ enum MIDIFile {
         let detune = track.instrument.plugin != nil ? abs(track.tuneCents) / 100 : 0        // a plug-in's fine tuning is a small bend on top of any slide
         var need = Int(detune.rounded(.up))
         for clip in track.clips {
+            for n in clip.notes { if let v = n.vibrato { need = max(need, Int((v.depth / 100).rounded(.up))) } }          // the wobble has to fit in the range too
             let normals = clip.notes.filter { !$0.isSlide }
             for n in clip.notes where n.isSlide {
                 guard let src = Note.source(of: n, normals: normals) else { continue }
@@ -73,12 +74,12 @@ enum MIDIFile {
     }
 
     /// Notes / pitch bends / volume for one track as MIDI events on `channel`.
-    static func trackEvents(_ track: Track, channel: Int, forExport: Bool) -> [Ev] {
+    static func trackEvents(_ track: Track, channel: Int, forExport: Bool, project: Project? = nil) -> [Ev] {
         var evs: [Ev] = []
         let ch = UInt8(channel & 15)
         func add(_ tick: Int, _ order: Int, _ b: [UInt8]) { evs.append(Ev(tick: tick, order: order, bytes: b)) }
 
-        let hasSlides = track.clips.contains { $0.notes.contains { $0.isSlide } }
+        let hasSlides = track.clips.contains { $0.notes.contains { $0.isSlide || $0.vibrato != nil } }
         // Plug-ins have no tuning control of their own, so their fine tuning is a constant pitch bend (sent ahead of every note, since the
         // sequencer doesn't chase controllers when playback starts part-way). The built-in sampler tunes itself (`globalTuning`).
         let detune = track.instrument.plugin != nil ? track.tuneCents / 100 : 0
@@ -169,7 +170,56 @@ enum MIDIFile {
                 }
             }
         }
+        addVibrato(&evs, track, channel: ch, range: range, project: project ?? Project())
         return evs
+    }
+
+    /// Vibrato is a sine of pitch bend over the note, added on top of whatever the bend already does there (a slide, the fine tuning).
+    /// At every moment the bend sent is what the track's bend was without vibrato plus the wobble of the notes sounding then; the wobble
+    /// is in seconds (a vibrato of 5.5 Hz stays that fast whatever the tempo), so the beats of the project map through its tempo.
+    static func addVibrato(_ evs: inout [Ev], _ track: Track, channel ch: UInt8, range: Int, project p: Project) {
+        struct Window { var s0: Double; var s1: Double; var fade: Double; var v: Vibrato; var t0: Int; var t1: Int }   // seconds
+        var windows: [Window] = []
+        for clip in track.clips {
+            for n in clip.notes where n.vibrato != nil && !n.isSlide && n.start < clip.length - 1e-6 {
+                let v = n.vibrato!
+                let a = clip.start + n.start, b = clip.start + min(n.end, clip.length)
+                let sa = p.seconds(atBeat: a), sb = p.seconds(atBeat: b)
+                let s0 = sa + v.delay
+                guard sb - s0 > 0.05, v.depth > 0 else { continue }
+                windows.append(Window(s0: s0, s1: sb, fade: max(0.05, min(0.3, (sb - s0) * 0.4)), v: v, t0: ticks(p.beat(atSeconds: s0)), t1: ticks(b)))
+            }
+        }
+        guard !windows.isEmpty else { return }
+        // the bend without vibrato: the last bend event at or before a tick (centre when there is none)
+        let original = evs.filter { $0.bytes.first == (0xE0 | ch) }.sorted { ($0.tick, $0.order) < ($1.tick, $1.order) }
+        func baseSemis(at tick: Int) -> Double {
+            var v = 8192
+            for e in original { if e.tick > tick { break }; v = Int(e.bytes[1]) | (Int(e.bytes[2]) << 7) }
+            return Double(v - 8192) / 8192 * Double(range)
+        }
+        func wobble(at s: Double) -> Double {
+            var sum = 0.0
+            for w in windows where s >= w.s0 && s < w.s1 {
+                sum += w.v.depth / 100 * min(1, (s - w.s0) / w.fade) * sin(2 * Double.pi * w.v.rate * (s - w.s0))
+            }
+            return sum
+        }
+        // the ticks to send the bend at: a dozen times a cycle through each window, at its end, and wherever a bend event was already there
+        var at = Set<Int>()
+        for w in windows {
+            let step = 1 / (w.v.rate * 12)
+            var s = w.s0
+            while s < w.s1 { at.insert(ticks(p.beat(atSeconds: s))); s += step }
+            at.insert(w.t1)
+            for e in original where e.tick >= w.t0 && e.tick <= w.t1 { at.insert(e.tick) }
+        }
+        evs.removeAll { $0.bytes.first == (0xE0 | ch) && at.contains($0.tick) }
+        for tick in at.sorted() {
+            let s = p.seconds(atBeat: Double(tick) / Double(ppq))
+            let v = bendValue(baseSemis(at: tick) + wobble(at: s), range: range)
+            evs.append(Ev(tick: tick, order: 0, bytes: [0xE0 | ch, UInt8(v & 127), UInt8((v >> 7) & 127)]))
+        }
     }
 
     static func conductorEvents(_ p: Project) -> [Ev] {
@@ -217,7 +267,7 @@ enum MIDIFile {
                     channel = nextChannel % 16; nextChannel += 1
                 }
             }
-            var evs = trackEvents(t, channel: channel, forExport: forExport)
+            var evs = trackEvents(t, channel: channel, forExport: forExport, project: p)
             evs.append(meta(0, 0x03, Array(t.name.utf8)))
             chunks.append(trackChunk(evs, shift: shift))
         }

@@ -31,6 +31,16 @@ struct PluginSpec: Codable, Hashable, Identifiable {
 
 // MARK: - Music data
 
+/// A gentle wobble of a note's pitch: a sine of the pitch bend, easing in after `delay`.
+struct Vibrato: Codable, Hashable {
+    var depth: Double = 40        // cents either side of the note
+    var rate: Double = 5.5        // wobbles per second
+    var delay: Double = 0.15      // seconds the note stays steady before the vibrato fades in
+    static let depthRange: ClosedRange<Double> = 5...200
+    static let rateRange: ClosedRange<Double> = 2...10
+    static let delayRange: ClosedRange<Double> = 0...1
+}
+
 struct Note: Codable, Identifiable, Hashable {
     var id = UUID()
     var pitch: Int
@@ -43,6 +53,7 @@ struct Note: Codable, Identifiable, Hashable {
     /// The note this slide glides, when it was made for one in particular (Slide to Note / Slide After Note). Slides made by
     /// linking notes leave it empty and glide whichever note is sounding when they start.
     var slideBase: UUID?
+    var vibrato: Vibrato?
     var end: Double { start + length }
 
     /// The note a slide glides: the one it was made for while that is still sounding when the slide starts, otherwise the last

@@ -34,6 +34,11 @@ extension Session {
             if args.contains("--demo-master") { self.selectMaster(); self.project.masterCents = -32 }       // the Master inspector, tuned to A = 432
             if let c = value("--demo-cents"), let v = Double(c) { self.project.tracks[ti].tuneCents = v }
             if args.contains("--demo-jam") { JamWindow.shared.show(self) }       // the 3D stage in its own window
+            if args.contains("--demo-vibrato"), let loc = self.selectedClipLocation {           // vibrato on the first few notes, selected
+                let ids = Set(self.project.tracks[loc.track].clips[loc.clip].notes.filter { (62...71).contains($0.pitch) }.sorted { $0.start < $1.start }.prefix(6).map { $0.id })
+                self.selectedNoteIDs = ids
+                self.setVibrato(Vibrato(depth: 60, rate: 6, delay: 0.1))
+            }
             if args.contains("--demo-slide"), let loc = self.selectedClipLocation {            // pictures of linked slides: a short melody, linked with Slide
                 var melody: [Note] = []
                 for (k, pitch) in [62, 66, 69, 74, 71, 67].enumerated() { melody.append(Note(pitch: pitch, start: 4.0 + Double(k) * 1.0, length: 0.75)) }

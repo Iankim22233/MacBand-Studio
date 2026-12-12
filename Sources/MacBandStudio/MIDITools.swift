@@ -375,6 +375,32 @@ enum MIDIToolsTest {
             let items = AudioSchedule.items(lp, track: lp.tracks[0], startBeat: 0, delay0: 0)
             check(items.map { Int($0.delay.rounded()) } == [0, 2, 3, 4] && abs(Double(items.last?.frames ?? 0) / 44100 - 2) < 0.01, "audio: the loop's sound plays three times, then the rest (starting at 0, 2, 3 and 4 s)")
         }
+        // vibrato: a sine of pitch bend over the note
+        do {
+            func semis(_ e: MIDIFile.Ev, _ range: Int) -> Double { (Double(Int(e.bytes[1]) | (Int(e.bytes[2]) << 7)) - 8192) / 8192 * Double(range) }
+            var note = N(60, 0, 4)                                              // 4 beats = 2 s at 120 BPM
+            note.vibrato = Vibrato(depth: 50, rate: 5, delay: 0.2)
+            var vt = Track(name: "v", colorIndex: 0); var vc = Clip(name: "c", start: 0, length: 8); vc.notes = [note]; vt.clips = [vc]; vt.bendRange = 12
+            let ve = MIDIFile.trackEvents(vt, channel: 0, forExport: false).filter { $0.bytes.first == 0xE0 }.sorted { $0.tick < $1.tick }
+            let vs = ve.map { semis($0, 12) }
+            check(!ve.isEmpty && (ve.first?.tick ?? 0) >= 190, "vibrato: the note stays steady for the delay (first bend at tick \(ve.first?.tick ?? -1))")
+            check(abs((vs.max() ?? 0) - 0.5) < 0.03 && abs((vs.min() ?? 0) + 0.5) < 0.03, String(format: "…then swings ±50 cents (%.2f / %.2f semitones)", vs.min() ?? 0, vs.max() ?? 0))
+            let ups = zip(ve.dropFirst(), vs.indices.dropFirst()).compactMap { e, i in vs[i - 1] < 0 && vs[i] >= 0 ? e.tick : nil }
+            let gaps = zip(ups.dropFirst(), ups).map { $0 - $1 }
+            check(ups.count >= 6 && gaps.allSatisfy { abs($0 - 192) <= 20 }, "…5 times a second (a cycle every \(gaps.first ?? 0) ticks, 192 expected)")
+            check(abs(vs.last ?? 9) < 0.01 && ve.last?.tick == 1920, "…and is back on pitch as the note ends")
+            // on top of a slide: the wobble rides on the slide's bend
+            var base = N(60, 0, 4); base.vibrato = Vibrato(depth: 30, rate: 6, delay: 0)
+            var sl2 = N(62, 1, 1); sl2.isSlide = true
+            var st = Track(name: "s", colorIndex: 0); var sc = Clip(name: "c", start: 0, length: 8); sc.notes = [base, sl2]; st.clips = [sc]; st.bendRange = 12
+            let se = MIDIFile.trackEvents(st, channel: 0, forExport: false).filter { $0.bytes.first == 0xE0 && $0.tick >= 1000 && $0.tick <= 1800 }
+            let ss = se.map { semis($0, 12) }
+            check(!ss.isEmpty && abs((ss.reduce(0, +) / Double(ss.count)) - 2) < 0.1 && (ss.max() ?? 0) > 2.2 && (ss.min() ?? 9) < 1.8, "on a slide the vibrato rides on the slide's pitch (around +2 semitones: \(String(format: "%.2f…%.2f", ss.min() ?? 0, ss.max() ?? 0)))")
+            // no vibrato, no extra bends
+            var plain = vt; plain.clips[0].notes[0].vibrato = nil
+            check(MIDIFile.trackEvents(plain, channel: 0, forExport: false).filter { $0.bytes.first == 0xE0 }.isEmpty, "a note without vibrato adds no bends")
+            check(MIDIFile.effectiveBendRange({ var t = vt; t.bendRange = 1; t.clips[0].notes[0].vibrato = Vibrato(depth: 150, rate: 5, delay: 0); return t }()) >= 2, "the bend range is widened to fit a deep vibrato")
+        }
 
         var ar = [N(60, 0, 2), N(64, 0, 2), N(67, 0, 2)]
         MIDITools.arpeggiate(&ar, ids: nil, step: 0.5)
