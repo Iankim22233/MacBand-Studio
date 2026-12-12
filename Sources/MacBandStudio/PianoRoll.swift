@@ -542,6 +542,14 @@ final class PianoRollView: PlatformView {
             if rw > 28, rowH >= 13 {
                 ((track?.instrument.isDrums == true ? DrumMap.label(n.pitch) : Pitch.name(n.pitch)) as NSString).draw(at: CGPoint(x: r.minX + 4, y: r.minY + (r.height - 11) / 2), withAttributes: Self.noteAttrs)
             }
+            if n.vibrato != nil, rw > 20, rowH >= 10 {                  // a wavy line along the note's lower half marks vibrato
+                let wave = CGMutablePath()
+                let midY = r.maxY - 3, amp = 1.4
+                var px = r.minX + 3
+                wave.move(to: CGPoint(x: px, y: midY))
+                while px < r.maxX - 3 { px += 1; wave.addLine(to: CGPoint(x: px, y: midY + amp * sin((px - r.minX) * 1.1))) }
+                ctx.addPath(wave); ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.75).cgColor); ctx.setLineWidth(1); ctx.strokePath()
+            }
         }
     }
 

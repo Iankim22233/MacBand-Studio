@@ -386,6 +386,31 @@ import Foundation
         let cc = s.project.tracks[0].clips.first { $0.id == c0.id }!
         drag(tl, from: CGPoint(x: CGFloat(cc.end) * a.ppb - 3, y: rowY + 20), to: CGPoint(x: (CGFloat(cc.end) + 4) * a.ppb - 3, y: rowY + 20))
         check((s.project.tracks[0].clips.first { $0.id == c0.id }?.length ?? 0) > cc.length + 3, "dragging the right edge resizes a pattern")
+        // vibrato on the selected notes (the Inspector's panel does these)
+        do {
+            let vs = Session(); vs.project = DemoSong.make()
+            vs.selectedTrackID = vs.project.tracks[0].id; vs.selectedClipID = vs.project.tracks[0].clips[0].id
+            let all = vs.project.tracks[0].clips[0].notes
+            let a = all[0], b = all[1]
+            func vib(_ id: UUID) -> Vibrato? { vs.project.tracks[0].clips[0].notes.first { $0.id == id }?.vibrato }
+            vs.selectedNoteIDs = [a.id, b.id]
+            check(vs.vibratoNotes.count == 2, "vibrato applies to the selected notes")
+            vs.setVibrato(Vibrato(depth: 60, rate: 6, delay: 0.1))
+            check(vib(a.id)?.depth == 60 && vib(b.id)?.rate == 6 && vs.project.tracks[0].clips[0].notes.filter { $0.vibrato != nil }.count == 2, "turning it on puts it on those notes only")
+            vs.adjustVibrato { $0.depth = 90 }
+            check(vib(a.id)?.depth == 90 && vib(b.id)?.depth == 90 && vib(a.id)?.rate == 6, "moving a slider changes the vibrato of the selected notes that have it")
+            let data = try? JSONEncoder().encode(vs.project)
+            let back = data.flatMap { try? JSONDecoder().decode(Project.self, from: $0) }
+            check(back?.tracks[0].clips[0].notes.first { $0.id == a.id }?.vibrato?.depth == 90, "…it is kept when the project is saved and opened")
+            vs.selectedNoteIDs = [a.id]
+            vs.setVibrato(nil)
+            check(vib(a.id) == nil && vib(b.id) != nil, "turning it off takes it off the selected note only")
+            vs.undo()
+            check(vib(a.id)?.depth == 90, "…and it undoes")
+            vs.selectedNoteIDs = []
+            vs.setVibrato(Vibrato())
+            check(vs.project.tracks[0].clips[0].notes.filter { $0.vibrato != nil }.count == 2, "with no notes selected nothing changes")
+        }
         // track height: ⌘-scroll / slider make tracks taller, hit-testing follows
         let savedRowH = a.rowH                              // the height you chose is put back afterwards
         a.rowH = 100

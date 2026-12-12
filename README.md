@@ -123,6 +123,15 @@ clip, and the arrangement shows a strip of its frames with the waveform over it.
 and shows nothing where no video clip is. The video files are kept with the project (next to it in the “… Audio” folder).
 Not yet: exporting the picture together with the bounce.
 
+## Vibrato
+
+Select notes in the piano roll and open **Vibrato** in the Inspector (with a pattern open): **Turn On** gives them a gentle pitch wobble, shown as a
+wavy line along the note. **Depth** is how far the pitch swings either side (5 to 200 cents; 100 is a semitone), **Rate** how fast (2 to 10 Hz, the
+speed stays the same whatever the tempo) and **Delay** how long the note stays steady before the wobble eases in. The sliders change every selected
+note that has vibrato. It is made of pitch bend, so it works with any sound that follows pitch bend (the built-in sounds, most plug-ins) and is
+included in exported MIDI files; on a note that slides the wobble rides on the slide. Like slides, it bends everything sounding on that track at
+that moment, so it suits a melody line best.
+
 ## Levels: Trim, Auto Balance, Bass
 
 Every track has a **Trim** (dB) on top of its fader. **Auto Balance** (Mixer tab, or ⇧⌘L) measures how loud each track

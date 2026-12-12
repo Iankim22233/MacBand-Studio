@@ -288,6 +288,43 @@ struct ClipInspector: View {
                 Button("Duplicate") { session.duplicateClip(trackID: track.id, clipID: clip.id) }
                 Button("Delete", role: .destructive) { session.deleteClip(trackID: track.id, clipID: clip.id) }
             }.buttonStyle(VistaButtonStyle())
+            VibratoPanel()
+        }
+    }
+}
+
+/// Vibrato in the Inspector: select notes in the piano roll, turn it on, and shape it. The wobble is a sine of the pitch bend (so it works
+/// with any sound that follows pitch bend), eases in after the delay, and stays at the same speed whatever the tempo.
+struct VibratoPanel: View {
+    @EnvironmentObject var session: Session
+    @AppStorage("vibratoDepth") private var depth = 40.0
+    @AppStorage("vibratoRate") private var rate = 5.5
+    @AppStorage("vibratoDelay") private var delay = 0.15
+
+    private var notes: [Note] { session.vibratoNotes }
+    private var isOn: Bool { !notes.isEmpty && notes.allSatisfy { $0.vibrato != nil } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionLabel(text: "Vibrato")
+            HStack {
+                Text(notes.isEmpty ? "Select notes in the piano roll" : (isOn ? "On for \(notes.count) note\(notes.count == 1 ? "" : "s")" : "Off"))
+                    .font(.system(size: 11)).foregroundStyle(Theme.dim)
+                Spacer()
+                Button(isOn ? "Turn Off" : "Turn On") { session.setVibrato(isOn ? nil : Vibrato(depth: depth, rate: rate, delay: delay)) }
+                    .buttonStyle(VistaButtonStyle()).disabled(notes.isEmpty)
+            }
+            LabeledSlider(label: "Depth", value: Binding(get: { depth }, set: { v in depth = v.rounded(); session.adjustVibrato { $0.depth = depth } }), range: Vibrato.depthRange,
+                          display: String(format: "%.0f ¢", depth), onBegin: { session.pushUndo() })
+            LabeledSlider(label: "Rate", value: Binding(get: { rate }, set: { v in rate = (v * 10).rounded() / 10; session.adjustVibrato { $0.rate = rate } }), range: Vibrato.rateRange,
+                          display: String(format: "%.1f Hz", rate), onBegin: { session.pushUndo() })
+            LabeledSlider(label: "Delay", value: Binding(get: { delay }, set: { v in delay = (v * 20).rounded() / 20; session.adjustVibrato { $0.delay = delay } }), range: Vibrato.delayRange,
+                          display: String(format: "%.2f s", delay), onBegin: { session.pushUndo() })
+            Text("Depth is how far the pitch swings either side (100 ¢ is a semitone), Rate how fast, Delay how long the note stays steady first.")
+                .font(.system(size: 10)).foregroundStyle(Theme.faint).fixedSize(horizontal: false, vertical: true)
+        }
+        .onChange(of: session.selectedNoteIDs) { _, _ in
+            if let v = notes.compactMap({ $0.vibrato }).first { depth = v.depth; rate = v.rate; delay = v.delay }       // show the selected note's settings
         }
     }
 }
