@@ -153,7 +153,9 @@ struct ContentView: View {
             return true
         }
         .sheet(isPresented: $session.showPluginManager) { PluginManagerView().environmentObject(session) }
-        .sheet(isPresented: $session.showProjectBrowser) { ProjectBrowserView().environmentObject(session) }
+        .sheet(isPresented: Binding(get: { session.showProjectBrowser && !splash }, set: { if !$0 { session.showProjectBrowser = false } })) {   // (not over the opening animation: it waits for it)
+            ProjectBrowserView().environmentObject(session)
+        }
         .overlay { if session.showIntro { IntroOverlay().environmentObject(session) } }
         .overlay { if splash { SplashOverlay(duration: splashDuration) { splash = false } } }
         .sheet(isPresented: Binding(get: { session.soundTarget != nil }, set: { if !$0 { session.soundTarget = nil } })) {
