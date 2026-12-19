@@ -42,6 +42,9 @@ enum StartupSoundTest {
         check(StartupSound.isPlaying, "…and keeps playing (the sound is 0.4 s)")
         RunLoop.main.run(until: Date().addingTimeInterval(0.6))
         check(!StartupSound.isPlaying, "…and stops by itself")
+        let pk = StartupSound.peaks(buckets: 40, seconds: 7)
+        check(pk?.count == 40 && abs((pk?.max() ?? 0) - 1) < 1e-4 && (pk?.allSatisfy { $0 >= 0 && $0 <= 1 } ?? false), "the opening animation gets the sound's shape: 40 values, the loudest at 1")
+        check((pk?.suffix(30).allSatisfy { $0 == 0 } ?? false) && (pk?.prefix(4).contains { $0 > 0.5 } ?? false), "a sound shorter than that fills only the start of it (0.4 s of 7 s: the rest is quiet)")
         let aiff = tmp.appendingPathComponent("other.aiff")
         try! tone(at: aiff, seconds: 0.2, format: "aiff")
         try? StartupSound.install(from: aiff)
@@ -60,6 +63,7 @@ enum StartupSoundTest {
         check(StartupSound.enabled, "…and on (it is on until you say otherwise)")
         StartupSound.remove()
         check(StartupSound.url == nil && !StartupSound.isPlaying, "removing it leaves no startup sound")
+        check(StartupSound.peaks(buckets: 40, seconds: 7) == nil, "…and then there is no shape to draw")
         print(failures == 0 ? "ALL STARTUP SOUND CHECKS PASSED" : "\(failures) STARTUP SOUND CHECK(S) FAILED")
         return failures == 0 ? 0 : 1
     }
