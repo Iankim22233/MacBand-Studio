@@ -104,6 +104,7 @@ if CommandLine.arguments.contains("--visualtest") { exit(MainActor.assumeIsolate
 if CommandLine.arguments.contains("--soundtest-after") { exit(MainActor.assumeIsolated { SoundTest.afterOffline() }) }
 if CommandLine.arguments.contains("--balancetest") { exit(MainActor.assumeIsolated { BalanceTest.run() }) }
 if CommandLine.arguments.contains("--toolstest") { exit(MIDIToolsTest.run()) }
+if CommandLine.arguments.contains("--startupsoundtest") { exit(MainActor.assumeIsolated { StartupSoundTest.run() }) }
 if CommandLine.arguments.contains("--scoreuitest") {
     MainActor.assumeIsolated { ScoreTest.ui() }
     exit(MainActor.assumeIsolated { ScoreTest.failures == 0 ? Int32(0) : Int32(1) })

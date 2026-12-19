@@ -4,6 +4,8 @@ import UniformTypeIdentifiers
 
 struct MacBandApp: App {
     @StateObject private var session = Session()
+    @AppStorage(StartupSound.enabledKey) private var startupSoundOn = true
+    @State private var startupSoundVersion = 0                      // changes when the sound is chosen or removed, so the menu is redrawn
 
     var body: some Scene {
         Window("MacBand Studio", id: "main") {
@@ -12,10 +14,19 @@ struct MacBandApp: App {
                 .preferredColorScheme(.dark)
                 .frame(minWidth: 980, minHeight: 620)
                 .onOpenURL { url in session.handleDrop([url]) }
+                .onAppear { StartupSound.playAtLaunch() }
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1380, height: 880)
         .commands {
+            CommandGroup(after: .appInfo) {
+                Menu("Startup Sound") {
+                    Toggle("Play at Startup", isOn: $startupSoundOn)
+                    Button("Choose Sound File…") { StartupSound.choose(); startupSoundVersion += 1 }
+                    Button("Play Startup Sound") { StartupSound.play() }.disabled(StartupSound.url == nil || startupSoundVersion < 0)
+                    Button("Remove Startup Sound") { StartupSound.remove(); startupSoundVersion += 1 }.disabled(StartupSound.url == nil || startupSoundVersion < 0)
+                }
+            }
             CommandGroup(replacing: .newItem) {
                 Button("New Project") { session.newProject() }.keyboardShortcut("n")
                 Button("Open…") { session.openProject() }.keyboardShortcut("o")
