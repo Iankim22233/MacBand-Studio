@@ -9,8 +9,8 @@ enum SplashIntroTest {
     static var failures = 0
     static func check(_ ok: Bool, _ what: String) { print(ok ? "  ok    \(what)" : "  FAIL  \(what)"); if !ok { failures += 1 } }
 
-    static func frame(_ t: Double, duration: Double, level: Double = 0.6, size: CGSize = CGSize(width: 1200, height: 760)) -> CGImage? {
-        let r = ImageRenderer(content: SplashArt(t: t, duration: duration, level: level).frame(width: size.width, height: size.height))
+    static func frame(_ t: Double, duration: Double, level: Double = 0.6, peaks: [Float] = SplashArt.syntheticPeaks, size: CGSize = CGSize(width: 1200, height: 760)) -> CGImage? {
+        let r = ImageRenderer(content: SplashArt(t: t, duration: duration, level: level, peaks: peaks).frame(width: size.width, height: size.height))
         r.scale = 1
         return r.cgImage
     }
@@ -54,9 +54,9 @@ enum SplashIntroTest {
     static func shots(_ dir: String) {
         _ = NSApplication.shared
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
-        let d = 6.0
-        for (k, t) in [0.25, 0.7, 1.4, 2.4, 3.4, 4.4, 5.0, 5.6].enumerated() {
-            if let cg = frame(t, duration: d), let png = NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:]) {
+        let d = StartupIntro.duration, peaks = StartupIntro.peaks()          // as it really is, with the startup sound in your MacBand folder
+        for (k, f) in [0.04, 0.12, 0.22, 0.34, 0.5, 0.64, 0.8, 0.92].enumerated() {
+            if let cg = frame(f * d, duration: d, peaks: peaks), let png = NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:]) {
                 try? png.write(to: URL(fileURLWithPath: dir).appendingPathComponent(String(format: "splash-%02d.png", k + 1)))
             }
         }

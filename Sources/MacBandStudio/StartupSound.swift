@@ -45,23 +45,25 @@ enum StartupSound {
 
     static var isPlaying: Bool { player?.isPlaying == true }
 
-    /// The shape of the sound across its first `seconds`: `buckets` values, 0…1 (the loudest bit reaches 1), for the opening animation to draw.
-    /// Nil when there is no sound or it can't be read.
+    /// The shape of the sound over its first `seconds`: `buckets` values, 0…1 (the loudest bit reaches 1), for the opening animation to draw.
+    /// Each value is a slice of time, so a sound shorter than `seconds` fills only the start and the rest is 0 (the picture stays in step with
+    /// the sound). Nil when there is no sound or it can't be read.
     static func peaks(buckets: Int, seconds: Double) -> [Float]? {
         guard let u = url, let f = try? AVAudioFile(forReading: u), f.length > 0 else { return nil }
         let rate = f.processingFormat.sampleRate
-        let frames = AVAudioFrameCount(min(Double(f.length), seconds * rate))
+        let total = max(1, Int(seconds * rate))
+        let frames = AVAudioFrameCount(min(Double(f.length), Double(total)))
         guard frames > 0, let buf = AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: frames), (try? f.read(into: buf, frameCount: frames)) != nil,
               let data = buf.floatChannelData else { return nil }
         let n = Int(buf.frameLength), ch = Int(buf.format.channelCount)
         var out = [Float](repeating: 0, count: buckets)
         for b in 0..<buckets {
-            let lo = b * n / buckets, hi = max(lo + 1, (b + 1) * n / buckets)
+            let lo = b * total / buckets, hi = (b + 1) * total / buckets
+            guard lo < n else { break }
             var m: Float = 0
-            for i in lo..<min(hi, n) { for c in 0..<ch { m = max(m, abs(data[c][i])) } }
+            for i in lo..<min(max(hi, lo + 1), n) { for c in 0..<ch { m = max(m, abs(data[c][i])) } }
             out[b] = m
         }
-        // spread over the animation's whole length even if the sound is shorter; scale so the loudest reaches 1
         let top = out.max() ?? 0
         guard top > 0.0005 else { return nil }
         return out.map { pow($0 / top, 0.8) }
