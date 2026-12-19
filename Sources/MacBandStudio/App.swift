@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 struct MacBandApp: App {
     @StateObject private var session = Session()
     @AppStorage(StartupSound.enabledKey) private var startupSoundOn = true
+    @AppStorage(StartupIntro.enabledKey) private var startupIntroOn = true
     @State private var startupSoundVersion = 0                      // changes when the sound is chosen or removed, so the menu is redrawn
 
     var body: some Scene {
@@ -20,10 +21,12 @@ struct MacBandApp: App {
         .defaultSize(width: 1380, height: 880)
         .commands {
             CommandGroup(after: .appInfo) {
-                Menu("Startup Sound") {
-                    Toggle("Play at Startup", isOn: $startupSoundOn)
+                Menu("Startup") {
+                    Toggle("Show Opening Animation", isOn: $startupIntroOn)
+                    Divider()
+                    Toggle("Play Startup Sound", isOn: $startupSoundOn)
                     Button("Choose Sound File…") { StartupSound.choose(); startupSoundVersion += 1 }
-                    Button("Play Startup Sound") { StartupSound.play() }.disabled(StartupSound.url == nil || startupSoundVersion < 0)
+                    Button("Preview Startup Sound") { StartupSound.play() }.disabled(StartupSound.url == nil || startupSoundVersion < 0)
                     Button("Remove Startup Sound") { StartupSound.remove(); startupSoundVersion += 1 }.disabled(StartupSound.url == nil || startupSoundVersion < 0)
                 }
             }
@@ -107,6 +110,8 @@ struct ContentView: View {
     @EnvironmentObject var session: Session
     @State private var editorHeight: CGFloat = 400
     @State private var dropTargeted = false
+    @State private var splash = StartupIntro.shouldShowAtLaunch()
+    @State private var splashDuration = StartupIntro.duration
 
     var body: some View {
         VStack(spacing: 0) {
@@ -150,6 +155,7 @@ struct ContentView: View {
         .sheet(isPresented: $session.showPluginManager) { PluginManagerView().environmentObject(session) }
         .sheet(isPresented: $session.showProjectBrowser) { ProjectBrowserView().environmentObject(session) }
         .overlay { if session.showIntro { IntroOverlay().environmentObject(session) } }
+        .overlay { if splash { SplashOverlay(duration: splashDuration) { splash = false } } }
         .sheet(isPresented: Binding(get: { session.soundTarget != nil }, set: { if !$0 { session.soundTarget = nil } })) {
             if let t = session.soundTarget { SoundBrowserView(target: t).environmentObject(session) }
         }

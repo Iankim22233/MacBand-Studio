@@ -130,6 +130,11 @@ folder (the one that holds your projects; **Help ▸ Show the MacBand Folder** o
 which copies it there and plays it. The same menu has **Play at Startup** (on until you turn it off), **Play Startup Sound** and **Remove Startup Sound**.
 `--startupsoundtest` checks it.
 
+**Opening animation:** every time MacBand opens, the icon zooms in over a glowing gradient orb ringed by an equalizer, with pulses and sparks that move with
+the startup sound, then the whole picture slowly dissolves into the main window (it lasts as long as the startup sound, between 4.5 and 7 seconds).
+Click, or press Esc, Space or Return, to skip it. **MacBand Studio ▸ Startup ▸ Show Opening Animation** turns it off. It doesn't run when the app is
+started with a developer flag. `--splashtest` checks it and `--splashshots <dir>` writes pictures of it.
+
 ## Levels: Trim, Auto Balance, Bass
 
 Every track has a **Trim** (dB) on top of its fader. **Auto Balance** (Mixer tab, or ⇧⌘L) measures how loud each track
@@ -170,7 +175,7 @@ when the engine switches to offline rendering. Both apps now reload the sounds b
 ## Developer flags (run `MacBandStudio --flag`)
 
 `--selftest` · `--uitest` · `--soundtest` (library, loading, rendering, audition) · `--soundtest-live` (decay envelopes) ·
-`--steptest` · `--scoretest` (notation engine) · `--scoreuitest` (mouse and keyboard editing) · `--toolstest` · `--startupsoundtest` · `--videotest` · `--videomake out.mov` (a test movie) · `--balancetest` · `--visualtest` · `--visualshots <dir>` · `--jamtest` · `--jamshots <dir>` · `--autosavetest` · `--projecttest` · `--bandtest` (GarageBand import) · `--mastertest` (Master track effects) · `--introshots <dir>` · `--soundtest-after` · `--stresstest <plugin>` ·
+`--steptest` · `--scoretest` (notation engine) · `--scoreuitest` (mouse and keyboard editing) · `--toolstest` · `--startupsoundtest` · `--splashtest` · `--splashshots <dir>` · `--videotest` · `--videomake out.mov` (a test movie) · `--balancetest` · `--visualtest` · `--visualshots <dir>` · `--jamtest` · `--jamshots <dir>` · `--autosavetest` · `--projecttest` · `--bandtest` (GarageBand import) · `--mastertest` (Master track effects) · `--introshots <dir>` · `--soundtest-after` · `--stresstest <plugin>` ·
 `--scoreshots <dir>` (renders test scores to PNG) · `--scoreexport <dir>` (PDF + MusicXML) ·
 `--demo-song [--demo-panel editor|steps|score|mixer|sounds] [--demo-track N] [--demo-video movie.mov [--demo-video-beat N]] [--demo-shot out.png]` ·
 `--eventlog` (mouse events to `~/Library/Logs/MacBand-events.log`).

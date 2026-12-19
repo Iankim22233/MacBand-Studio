@@ -38,11 +38,28 @@ enum StartupSound {
         player?.stop()
         player = p
         p.volume = 1
+        p.isMeteringEnabled = true
         p.prepareToPlay()
         return p.play()
     }
 
     static var isPlaying: Bool { player?.isPlaying == true }
+
+    /// How long the sound lasts, if there is one.
+    static var duration: Double? { url.flatMap { try? AVAudioPlayer(contentsOf: $0).duration } }
+
+    /// How loud it is right now, 0…1 (for the opening animation to move with). A gentle pulse when nothing is playing.
+    static func levelNow(time: Double) -> Double {
+        guard let p = player, p.isPlaying else { return 0.35 + 0.15 * sin(time * 3) }
+        p.updateMeters()
+        let db = Double(p.averagePower(forChannel: 0))
+        return pow(min(1, max(0, (db + 45) / 45)), 1.4)
+    }
+    private static var smoothed = 0.3
+    static var level: Double {
+        smoothed += (levelNow(time: Date().timeIntervalSinceReferenceDate) - smoothed) * 0.35
+        return smoothed
+    }
 
     /// At launch: once, if it is turned on. Not when the app was started with a developer flag (tests, demos).
     static func playAtLaunch() {
