@@ -45,6 +45,7 @@ enum SplashIntroTest {
         let quiet = frame(3, duration: d, level: 0.05).flatMap { NSBitmapImageRep(cgImage: $0).representation(using: .png, properties: [:])?.hashValue }
         let loud = frame(3, duration: d, level: 1).flatMap { NSBitmapImageRep(cgImage: $0).representation(using: .png, properties: [:])?.hashValue }
         check(quiet != nil && quiet != loud, "it looks different when the sound is loud (it follows the startup sound)")
+        check(NSFont(name: StartupIntro.fontName, size: 12) != nil, "the name is set in Futura (\(StartupIntro.fontName) is on this Mac)")
         check(StartupIntro.duration >= 4.5 && StartupIntro.duration <= 7, "it lasts between 4.5 and 7 seconds (\(StartupIntro.duration))")
         print(failures == 0 ? "ALL OPENING ANIMATION CHECKS PASSED" : "\(failures) OPENING ANIMATION CHECK(S) FAILED")
         return failures == 0 ? 0 : 1

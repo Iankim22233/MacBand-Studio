@@ -8,6 +8,8 @@ import AVFoundation
 @MainActor
 enum StartupIntro {
     static let enabledKey = "showStartupIntro"
+    /// The name under the icon is set in Futura (it comes with macOS).
+    static let fontName = "Futura-Medium"
     static var enabled: Bool {
         get { UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? true }
         set { UserDefaults.standard.set(newValue, forKey: enabledKey) }
@@ -148,7 +150,8 @@ struct SplashArt: View {
         }
 
         // the name
-        let name = ctx.resolve(Text("MacBand Studio").font(.system(size: D * 0.05, weight: .semibold, design: .rounded)).kerning(D * 0.012)
+        let titleFont: Font = NSFont(name: StartupIntro.fontName, size: 12) != nil ? .custom(StartupIntro.fontName, size: D * 0.055) : .system(size: D * 0.05, weight: .semibold)
+        let name = ctx.resolve(Text("MacBand Studio").font(titleFont).kerning(D * 0.012)
             .foregroundColor(.white.opacity(0.92 * SplashTimeline.titleOpacity(p))))
         ctx.draw(name, at: CGPoint(x: c.x, y: min(H - D * 0.07, c.y + D * 0.30 * max(1, zoom * 0.85) + D * 0.05)))
     }
