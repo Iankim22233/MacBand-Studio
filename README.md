@@ -130,9 +130,9 @@ folder (the one that holds your projects; **Help ▸ Show the MacBand Folder** o
 which copies it there and plays it. The same menu has **Play at Startup** (on until you turn it off), **Play Startup Sound** and **Remove Startup Sound**.
 `--startupsoundtest` checks it.
 
-**Opening animation:** every time MacBand opens, the icon zooms in over a glowing gradient orb ringed by an equalizer, with pulses and sparks that move with
-the startup sound, then the whole picture slowly dissolves into the main window (it lasts as long as the startup sound, between 4.5 and 7 seconds).
-Click, or press Esc, Space or Return, to skip it. **MacBand Studio ▸ Startup ▸ Show Opening Animation** turns it off. It doesn't run when the app is
+**Opening animation:** every time MacBand opens, a waveform of your startup sound cuts across the middle of the screen in a gradient of colour, lighting up as a
+bright line sweeps along it, while the icon zooms in on top; then the whole picture slowly dissolves into the main window (it lasts as long as the startup
+sound, between 4.5 and 7 seconds; without a sound it draws a made-up waveform). Click, or press Esc, Space or Return, to skip it. **MacBand Studio ▸ Startup ▸ Show Opening Animation** turns it off. It doesn't run when the app is
 started with a developer flag. `--splashtest` checks it and `--splashshots <dir>` writes pictures of it.
 
 ## Levels: Trim, Auto Balance, Bass

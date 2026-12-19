@@ -112,6 +112,7 @@ struct ContentView: View {
     @State private var dropTargeted = false
     @State private var splash = StartupIntro.shouldShowAtLaunch()
     @State private var splashDuration = StartupIntro.duration
+    @State private var splashPeaks = StartupIntro.peaks()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -157,7 +158,7 @@ struct ContentView: View {
             ProjectBrowserView().environmentObject(session)
         }
         .overlay { if session.showIntro { IntroOverlay().environmentObject(session) } }
-        .overlay { if splash { SplashOverlay(duration: splashDuration) { splash = false } } }
+        .overlay { if splash { SplashOverlay(duration: splashDuration, peaks: splashPeaks) { splash = false } } }
         .sheet(isPresented: Binding(get: { session.soundTarget != nil }, set: { if !$0 { session.soundTarget = nil } })) {
             if let t = session.soundTarget { SoundBrowserView(target: t).environmentObject(session) }
         }
