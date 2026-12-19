@@ -70,6 +70,11 @@ final class Session: ObservableObject {
     @Published var soundTarget: SoundTarget?
     @Published var metronome = false { didSet { engine.metronomeOn = metronome } }
     @Published var musicalTyping = false
+    @Published var previewing = false                // hold B: playing from under the mouse until it is let go
+    var previewReturnBeat = 0.0                      // where the playhead goes back to
+    var previewSolo: UUID?                           // the one track heard while previewing a pattern
+    var previewMouseOverride: ((NSWindow) -> NSPoint)?   // the tests say where the mouse is
+    var keyWindowOverride: NSWindow?                 // …and which window has the keyboard
     @Published var typingOctave = 4
     @Published var errorMessage: String?
     @Published var busyMessage: String?
@@ -260,7 +265,7 @@ final class Session: ObservableObject {
     var canUndo: Bool { !undoStack.isEmpty }
     var canRedo: Bool { !redoStack.isEmpty }
 
-    func applyMix() { engine.applyMix(project, beat: engine.isPlaying ? engine.position : nil) }
+    func applyMix() { engine.applyMix(mixProject, beat: engine.isPlaying ? engine.position : nil) }
 
     private func graphChanged() { sequenceDirty = true; flushSequence() }
 
@@ -455,7 +460,7 @@ final class Session: ObservableObject {
         if engine.isPlaying {
             let b = engine.position
             transport.beat = b
-            engine.applyMix(project, beat: b)
+            engine.applyMix(mixProject, beat: b)
             engine.updateHostTransport(bpm: project.bpm(at: b), beat: b, playing: true)
         }
         if transport.isPlaying != engine.isPlaying { transport.isPlaying = engine.isPlaying }

@@ -773,6 +773,8 @@ final class TimelineView: PlatformView {
 
     private func beginChange() { if !pushedUndo { session.pushUndo(); pushedUndo = true } }
 
+    fileprivate func previewSpotOfTimeline(_ pt: CGPoint) -> (beat: Double, track: UUID?)? { (max(0, beat(pt.x)), nil) }
+
     func pointerDown(_ event: PointerEvent) {
         let pt = event.location
         mouseDownPoint = pt
@@ -1052,3 +1054,11 @@ final class ClosureMenuItem: NSMenuItem {
     @objc private func run() { handler() }
 }
 #endif
+
+
+// MARK: - Sound preview (hold B)
+
+extension TimelineView: PreviewTarget {
+    /// The whole project from the beat under the mouse.
+    func previewSpot(at point: CGPoint) -> (beat: Double, track: UUID?)? { previewSpotOfTimeline(point) }
+}

@@ -183,6 +183,9 @@ import Foundation
         let lane = LaneView(session: s, state: rs)
         lane.frame = NSRect(x: 0, y: 340, width: 1000, height: 92)
         let a = ArrangementState()
+        let userRowH = a.rowH                                       // the tests use the standard track height, whatever you have chosen
+        a.rowH = ArrangementState.defaultRowH
+        defer { a.rowH = userRowH }
         let tl = TimelineView(session: s, state: a)
         tl.frame = NSRect(x: 0, y: 440, width: 1000, height: 200)
         for v in [roll, lane, tl] { win.contentView!.addSubview(v) }
@@ -386,6 +389,59 @@ import Foundation
         let cc = s.project.tracks[0].clips.first { $0.id == c0.id }!
         drag(tl, from: CGPoint(x: CGFloat(cc.end) * a.ppb - 3, y: rowY + 20), to: CGPoint(x: (CGFloat(cc.end) + 4) * a.ppb - 3, y: rowY + 20))
         check((s.project.tracks[0].clips.first { $0.id == c0.id }?.length ?? 0) > cc.length + 3, "dragging the right edge resizes a pattern")
+        // hold B: hear the music from under the mouse, then go back (like holding Alt and the right mouse button in FL Studio)
+        do {
+            if s.selectedClipLocation == nil, let t = s.project.tracks.first(where: { !$0.clips.isEmpty }) { s.selectedTrackID = t.id; s.selectedClipID = t.clips[0].id }
+            let loc = s.selectedClipLocation!
+            let clip = s.project.tracks[loc.track].clips[loc.clip], tid = s.project.tracks[loc.track].id
+            let soloBefore = s.project.tracks.map { $0.solo }
+            s.transport.beat = 1.5; s.transport.isPlaying = false
+            let inRoll = CGPoint(x: keysW + 2 * rs.ppb, y: 100)
+            let spot = roll.previewSpot(at: inRoll)
+            check(spot != nil && abs(spot!.beat - (clip.start + 2)) < 1e-6 && spot!.track == tid, "in the piano roll the spot under the mouse is that beat of the open pattern, and its own track")
+            check(roll.previewSpot(at: CGPoint(x: 10, y: 100)) == nil, "…the piano keys are no place to preview from")
+            check(lane.previewSpot(at: CGPoint(x: keysW + 3 * rs.ppb, y: 20))?.track == tid, "…the lane under the roll counts as the roll")
+            let inTimeline = CGPoint(x: 6 * a.ppb, y: 120)
+            check(abs((tl.previewSpot(at: inTimeline)?.beat ?? -1) - 6) < 1e-6 && tl.previewSpot(at: inTimeline)?.track == nil, "in the arrangement it is that beat of the whole project")
+            // B down over the roll
+            check(!s.previewKeyDown(window: win, windowPoint: roll.convert(CGPoint(x: 10, y: 100), to: nil)) && !s.previewing, "B over the piano keys does nothing")
+            check(s.previewKeyDown(window: win, windowPoint: roll.convert(inRoll, to: nil)) && s.previewing, "B over the piano roll starts the preview")
+            check(abs(s.transport.beat - (clip.start + 2)) < 0.5 && s.engine.isPlaying, "…playing from the beat under the mouse (beat \(String(format: "%.2f", s.transport.beat)))")
+            check(s.mixProject.tracks.filter { $0.solo }.map { $0.id } == [tid], "…and only the pattern's track is heard")
+            check(!s.previewKeyDown(window: win, windowPoint: tl.convert(inTimeline, to: nil)), "B again while it is held changes nothing")
+            s.endPreview()
+            check(!s.previewing && !s.engine.isPlaying && !s.transport.isPlaying && s.transport.beat == 1.5, "letting go stops it and puts the playhead back (beat \(s.transport.beat))")
+            check(s.mixProject.tracks.map { $0.solo } == soloBefore, "…and everyone can be heard again")
+            // B down over the arrangement
+            check(s.previewKeyDown(window: win, windowPoint: tl.convert(inTimeline, to: nil)) && s.previewing && s.previewSolo == nil, "B over the arrangement previews the whole project")
+            check(abs(s.transport.beat - 6) < 0.5, "…from that beat")
+            s.endPreview()
+            check(s.transport.beat == 1.5, "…and back again")
+            // the app's key handling: B pressed, held and released as key events, with the mouse over the roll
+            win.identifier = NSUserInterfaceItemIdentifier("main")
+            s.keyWindowOverride = win
+            s.previewMouseOverride = { _ in roll.convert(inRoll, to: nil) }
+            func bEvent(_ type: NSEvent.EventType, repeating: Bool = false) -> NSEvent {
+                NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: win.windowNumber,
+                                 context: nil, characters: "b", charactersIgnoringModifiers: "b", isARepeat: repeating, keyCode: 11)!
+            }
+            check(s.handleKeyEvent(bEvent(.keyDown)) == nil && s.previewing && abs(s.transport.beat - (clip.start + 2)) < 0.5, "pressing B with the mouse over the roll starts the preview (and the key is used up)")
+            check(s.handleKeyEvent(bEvent(.keyDown, repeating: true)) == nil && s.previewing, "…holding it (the key repeating) keeps it going")
+            check(s.handleKeyEvent(bEvent(.keyUp)) == nil && !s.previewing && s.transport.beat == 1.5 && !s.engine.isPlaying, "…and letting go of B stops it and puts the playhead back")
+            s.previewMouseOverride = { _ in NSPoint(x: -50, y: -50) }       // the mouse is away from everything
+            check(s.handleKeyEvent(bEvent(.keyDown)) != nil && !s.previewing, "B with the mouse over nothing is left alone")
+            let withCmd = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: win.windowNumber,
+                                           context: nil, characters: "b", charactersIgnoringModifiers: "b", isARepeat: false, keyCode: 11)!
+            s.previewMouseOverride = { _ in roll.convert(inRoll, to: nil) }
+            check(s.handleKeyEvent(withCmd) != nil && !s.previewing, "⌘B (the sound browser) is not a preview")
+            s.previewMouseOverride = nil; s.keyWindowOverride = nil; win.identifier = nil
+            // not while recording
+            s.transport.isRecording = true
+            check(!s.previewKeyDown(window: win, windowPoint: roll.convert(inRoll, to: nil)), "no preview while recording")
+            s.transport.isRecording = false
+            s.endPreview()                                                  // (nothing to end: harmless)
+            check(!s.previewing, "ending a preview that isn't running does nothing")
+        }
         // track height: ⌘-scroll / slider make tracks taller, hit-testing follows
         let savedRowH = a.rowH                              // the height you chose is put back afterwards
         a.rowH = 100

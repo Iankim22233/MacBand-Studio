@@ -141,40 +141,50 @@ extension Session {
     ]
 
     func installKeyMonitor() {
-        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] event in
-            guard let self else { return event }
-            if let r = NSApp.keyWindow?.firstResponder, r is NSTextView { return event }
-            if event.modifierFlags.intersection([.command, .control, .option]).isEmpty == false { return event }
-            guard ["main", "visualizer", "jam", "video"].contains(NSApp.keyWindow?.identifier?.rawValue ?? "") else { return event }
-            if event.type == .keyDown {
-                if event.keyCode == 49 && !event.isARepeat { self.togglePlay(); return nil }   // space
-                if !self.musicalTyping, !event.isARepeat {
-                    switch event.charactersIgnoringModifiers {
-                    case "r": self.toggleRecord(); return nil
-                    case "l": self.toggleLoop(); return nil
-                    case "c": self.metronome.toggle(); return nil
-                    case "t" where self.selectedAudioClipID != nil && self.bottomPanel == .tune: self.toggleTuneForSelection(); return nil
-                    case "\r", "\u{3}": self.rewind(); return nil
-                    default: break
-                    }
-                }
-                if self.musicalTyping {
-                    if event.charactersIgnoringModifiers == "z" { self.typingOctave = max(0, self.typingOctave - 1); return nil }
-                    if event.charactersIgnoringModifiers == "x" { self.typingOctave = min(8, self.typingOctave + 1); return nil }
-                    if let off = Self.typingMap[event.keyCode] {
-                        if !event.isARepeat {
-                            let pitch = (self.typingOctave + 1) * 12 + off
-                            self.heldKeys[event.keyCode] = pitch
-                            self.liveNoteOn(pitch, 100)
-                        }
-                        return nil
-                    }
-                }
-            } else if let pitch = self.heldKeys.removeValue(forKey: event.keyCode) {
-                self.liveNoteOff(pitch); return nil
-            }
-            return event
+        NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.endPreview() }                 // leaving the app with B held must not leave it playing
         }
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] event in self?.handleKeyEvent(event) ?? event }
+    }
+
+    /// The app's own keys (space, R, L, C, hold B, musical typing…). Returns the event when it isn't ours.
+    func handleKeyEvent(_ event: NSEvent) -> NSEvent? {
+        if event.type == .keyUp, event.charactersIgnoringModifiers == "b", self.previewing { self.endPreview(); return nil }       // B let go
+        if let r = (self.keyWindowOverride ?? NSApp.keyWindow)?.firstResponder, r is NSTextView { return event }
+        if event.modifierFlags.intersection([.command, .control, .option]).isEmpty == false { return event }
+        guard ["main", "visualizer", "jam", "video"].contains((self.keyWindowOverride ?? NSApp.keyWindow)?.identifier?.rawValue ?? "") else { return event }
+        if event.type == .keyDown {
+            if event.keyCode == 49 && !event.isARepeat { self.togglePlay(); return nil }   // space
+            if event.charactersIgnoringModifiers == "b" {                                    // hold B: hear the music from under the mouse
+                if !event.isARepeat, let w = (self.keyWindowOverride ?? NSApp.keyWindow), self.previewKeyDown(window: w, windowPoint: self.previewMouseOverride?(w) ?? w.mouseLocationOutsideOfEventStream) { return nil }
+                if self.previewing { return nil }
+            }
+            if !self.musicalTyping, !event.isARepeat {
+                switch event.charactersIgnoringModifiers {
+                case "r": self.toggleRecord(); return nil
+                case "l": self.toggleLoop(); return nil
+                case "c": self.metronome.toggle(); return nil
+                case "t" where self.selectedAudioClipID != nil && self.bottomPanel == .tune: self.toggleTuneForSelection(); return nil
+                case "\r", "\u{3}": self.rewind(); return nil
+                default: break
+                }
+            }
+            if self.musicalTyping {
+                if event.charactersIgnoringModifiers == "z" { self.typingOctave = max(0, self.typingOctave - 1); return nil }
+                if event.charactersIgnoringModifiers == "x" { self.typingOctave = min(8, self.typingOctave + 1); return nil }
+                if let off = Self.typingMap[event.keyCode] {
+                    if !event.isARepeat {
+                        let pitch = (self.typingOctave + 1) * 12 + off
+                        self.heldKeys[event.keyCode] = pitch
+                        self.liveNoteOn(pitch, 100)
+                    }
+                    return nil
+                }
+            }
+        } else if let pitch = self.heldKeys.removeValue(forKey: event.keyCode) {
+            self.liveNoteOff(pitch); return nil
+        }
+        return event
     }
 
     // MARK: - Files and dialogs
