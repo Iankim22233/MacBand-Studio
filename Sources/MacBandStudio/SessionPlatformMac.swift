@@ -270,7 +270,18 @@ extension Session {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [UTType(filenameExtension: "mid") ?? .midi, UTType(filenameExtension: "midi") ?? .midi]
         panel.title = "Import MIDI File"
-        if panel.runModal() == .OK, let url = panel.url { importMIDI(url: url) }
+        // the choice is right here in the dialog (it is also Track ▸ Balance Levels After MIDI Import, and is remembered)
+        let box = NSButton(checkboxWithTitle: "Balance the track levels after importing", target: nil, action: nil)
+        box.state = autoBalanceOnImport ? .on : .off
+        box.frame = NSRect(x: 14, y: 8, width: 360, height: 20)
+        let holder = NSView(frame: NSRect(x: 0, y: 0, width: 388, height: 36))
+        holder.addSubview(box)
+        panel.accessoryView = holder
+        panel.isAccessoryViewDisclosed = true
+        if panel.runModal() == .OK, let url = panel.url {
+            autoBalanceOnImport = box.state == .on
+            importMIDI(url: url, balance: box.state == .on)
+        }
     }
 
     func askToUseFileTempo(_ imp: MIDIFile.Imported, fileName: String, completion: @escaping (Bool) -> Void) {

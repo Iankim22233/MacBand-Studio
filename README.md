@@ -127,7 +127,8 @@ Not yet: exporting the picture together with the bounce.
 
 Every track has a **Trim** (dB) on top of its fader. **Auto Balance** (Mixer tab, or ⇧⌘L) measures how loud each track
 really is and sets the trims so tracks sit at the same level and the mix reaches a healthy loudness; it also runs after a MIDI
-import. The measurement counts very low and very high frequencies more heavily, so bass-heavy or hissy tracks aren't lifted
+import, unless you turn that off: the **Import MIDI File** dialog has a checkbox, **Balance the track levels after importing**, and
+the same setting is **Track ▸ Balance Levels After MIDI Import** (it is remembered, and applies to dropped and opened MIDI files too). The measurement counts very low and very high frequencies more heavily, so bass-heavy or hissy tracks aren't lifted
 too far. The master strip has a **Bass** control (a low shelf) for taste. Track panels glow with their live loudness.
 
 ## Projects folder, chooser, introduction and GarageBand import
