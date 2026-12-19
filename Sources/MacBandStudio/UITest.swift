@@ -141,6 +141,17 @@ import Foundation
         let secs = s4.project.seconds(atBeat: 12)
         let expected: Double = 240.0 / 100.0 + 240.0 / 140.0 + 240.0 / 80.0
         check(abs(secs - expected) < 1e-3, String(format: "beat 12 lands at %.3f s (expected %.3f)", secs, expected))
+        // levelling after the import can be left out
+        let savedPref = UserDefaults.standard.object(forKey: "autoBalanceOnImport")
+        defer { if let v = savedPref { UserDefaults.standard.set(v, forKey: "autoBalanceOnImport") } else { UserDefaults.standard.removeObject(forKey: "autoBalanceOnImport") } }
+        let off = fresh(); off.importMIDI(url: url, balance: false)
+        check(off.balanceAfterImportRequests == 0 && off.toast?.contains("levels left as they are") == true, "import with \"balance\" off leaves the track levels alone (toast: \(off.toast ?? "-"))")
+        let on = fresh(); on.importMIDI(url: url, balance: true)
+        check(on.balanceAfterImportRequests == 1 && on.toast?.contains("levels left") != true, "import with it on balances them")
+        let usual = fresh(); usual.autoBalanceOnImport = false; usual.importMIDI(url: url)
+        check(usual.balanceAfterImportRequests == 0, "without a choice the Track menu setting decides (off)")
+        let usualOn = fresh(); usualOn.autoBalanceOnImport = true; usualOn.importMIDI(url: url)
+        check(usualOn.balanceAfterImportRequests == 1, "…(on)")
         try? FileManager.default.removeItem(at: url)
     }
     static func check(_ ok: Bool, _ what: String) {
@@ -183,6 +194,9 @@ import Foundation
         let lane = LaneView(session: s, state: rs)
         lane.frame = NSRect(x: 0, y: 340, width: 1000, height: 92)
         let a = ArrangementState()
+        let userRowH = a.rowH                                       // the tests use the standard track height, whatever you have chosen
+        a.rowH = ArrangementState.defaultRowH
+        defer { a.rowH = userRowH }
         let tl = TimelineView(session: s, state: a)
         tl.frame = NSRect(x: 0, y: 440, width: 1000, height: 200)
         for v in [roll, lane, tl] { win.contentView!.addSubview(v) }

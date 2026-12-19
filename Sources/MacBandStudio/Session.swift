@@ -53,6 +53,7 @@ final class Session: ObservableObject {
     @Published var tuneSplitTool = false
     @Published var tuneWorking: Set<UUID> = []          // audio clips being analyzed or re-rendered
     var recorder: AudioRecorder?
+    var balanceAfterImportRequests = 0               // how many MIDI imports asked for the levels to be balanced (for the tests)
     var recordStartBeat = 0.0
     var tuneRenderGeneration: [UUID: Int] = [:]
     var tuneRenderWork: [UUID: DispatchWorkItem] = [:]
@@ -696,7 +697,8 @@ final class Session: ObservableObject {
     /// What to do with a MIDI file's tempo changes and time signature when the project already has music in it.
     enum TempoChoice { case ask, useFile, keepProject }
 
-    func importMIDI(url: URL, tempo choice: TempoChoice = .ask) {
+    /// `balance`: level the tracks afterwards (nil = the Balance Levels After MIDI Import setting).
+    func importMIDI(url: URL, tempo choice: TempoChoice = .ask, balance: Bool? = nil) {
         do {
             let imp = try MIDIFile.parse(Data(contentsOf: url))
             guard !imp.tracks.isEmpty else { errorMessage = "That MIDI file doesn't contain any notes."; return }
@@ -706,14 +708,14 @@ final class Session: ObservableObject {
             // so importing a second file doesn't silently rewrite the first one's tempo.
             let differs = !imp.tempoPoints.isEmpty || abs(imp.tempo - project.tempo) > 0.01
                 || imp.timeSigNum != project.timeSigNum || imp.timeSigDen != project.timeSigDen
-            if wasEmpty || !differs { finishMIDIImport(imp, name: name, wasEmpty: wasEmpty, differs: differs, useFileTiming: wasEmpty); return }
+            if wasEmpty || !differs { finishMIDIImport(imp, name: name, wasEmpty: wasEmpty, differs: differs, useFileTiming: wasEmpty, balance: balance); return }
             switch choice {
-            case .useFile: finishMIDIImport(imp, name: name, wasEmpty: wasEmpty, differs: differs, useFileTiming: true)
-            case .keepProject: finishMIDIImport(imp, name: name, wasEmpty: wasEmpty, differs: differs, useFileTiming: false)
+            case .useFile: finishMIDIImport(imp, name: name, wasEmpty: wasEmpty, differs: differs, useFileTiming: true, balance: balance)
+            case .keepProject: finishMIDIImport(imp, name: name, wasEmpty: wasEmpty, differs: differs, useFileTiming: false, balance: balance)
             case .ask:
                 // the Mac asks right here; iOS shows its own question and finishes when it is answered
                 askToUseFileTempo(imp, fileName: name) { [self] use in
-                    finishMIDIImport(imp, name: name, wasEmpty: wasEmpty, differs: differs, useFileTiming: use)
+                    finishMIDIImport(imp, name: name, wasEmpty: wasEmpty, differs: differs, useFileTiming: use, balance: balance)
                 }
             }
         } catch { errorMessage = "Couldn't import \(url.lastPathComponent): \(error.localizedDescription)" }
@@ -729,7 +731,7 @@ final class Session: ObservableObject {
         return detail
     }
 
-    func finishMIDIImport(_ imp: MIDIFile.Imported, name: String, wasEmpty: Bool, differs: Bool, useFileTiming: Bool) {
+    func finishMIDIImport(_ imp: MIDIFile.Imported, name: String, wasEmpty: Bool, differs: Bool, useFileTiming: Bool, balance: Bool? = nil) {
         pushUndo()
         var bar = project.beatsPerBar
         if useFileTiming { bar = Double(imp.timeSigNum) * 4.0 / Double(imp.timeSigDen) }
@@ -752,8 +754,10 @@ final class Session: ObservableObject {
         if useFileTiming && !imp.tempoPoints.isEmpty { msg += " with \(imp.tempoPoints.count) tempo change\(imp.tempoPoints.count == 1 ? "" : "s")" }
         else if !useFileTiming && differs { msg += " (kept the project's tempo)" }
         if imp.sustainedNotes > 0 { msg += " · sustain pedal held \(imp.sustainedNotes) notes" }
+        let levelThem = balance ?? autoBalanceOnImport
+        if !levelThem { msg += " · levels left as they are" }
         showToast(msg)
-        if autoBalanceOnImport { balanceAfterLoading() }
+        if levelThem { balanceAfterImportRequests += 1; balanceAfterLoading() }
     }
 
     func handleDrop(_ urls: [URL]) {
