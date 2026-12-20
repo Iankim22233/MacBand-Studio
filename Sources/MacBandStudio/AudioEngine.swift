@@ -248,8 +248,8 @@ final class AudioEngine {
                 if let existing = self.masterUnits[p.id] { loaded.append(existing); units[p.id] = existing; continue }     // kept as it is
                 do {
                     let u = try await PluginHost.instantiate(p)
-                    loaded.append(u); units[p.id] = u
-                } catch { self.onError?("Couldn't load \(p.name): \(error.localizedDescription)") }
+                    loaded.append(u); units[p.id] = u; self.loadFailures[p.id] = nil
+                } catch { self.loadFailures[p.id] = error.localizedDescription; self.onError?("Couldn't load \(p.name): \(error.localizedDescription)") }
             }
             guard gen == self.masterGeneration else {                  // a newer change arrived while this one was loading
                 for (id, u) in units where self.masterUnits[id] == nil && u.engine != nil { self.engine.detach(u) }
@@ -370,9 +370,11 @@ final class AudioEngine {
                 let samplerSpecToLoad = instSpec
                 #endif
                 if let p = hostedPlugin {
-                    let u = try await PluginHost.instantiate(p)
-                    guard let mi = u as? AVAudioUnitMIDIInstrument else { throw EngineError.message("\(p.name) is not an instrument.") }
-                    newInst = mi; units[p.id] = u
+                    do {
+                        let u = try await PluginHost.instantiate(p)
+                        guard let mi = u as? AVAudioUnitMIDIInstrument else { throw EngineError.message("\(p.name) is not an instrument.") }
+                        newInst = mi; units[p.id] = u; self.loadFailures[p.id] = nil
+                    } catch { self.loadFailures[p.id] = error.localizedDescription; throw error }
                 } else {
                     let sampler = SamplerUnit()
                     self.engine.attach(sampler)
@@ -387,8 +389,8 @@ final class AudioEngine {
             for p in insertSpecs {
                 do {
                     let u = try await PluginHost.instantiate(p)
-                    newFx.append(u); units[p.id] = u
-                } catch { self.onError?("Couldn't load \(p.name): \(error.localizedDescription)") }
+                    newFx.append(u); units[p.id] = u; self.loadFailures[p.id] = nil
+                } catch { self.loadFailures[p.id] = error.localizedDescription; self.onError?("Couldn't load \(p.name): \(error.localizedDescription)") }
             }
             #endif                                          // (effect plugins can't be hosted on iOS: they are skipped)
             guard s.generation == gen, self.strips[s.id] === s else {
@@ -435,8 +437,8 @@ final class AudioEngine {
             var units: [UUID: AVAudioUnit] = [:]
             #if os(macOS)
             for p in insertSpecs {
-                do { let u = try await PluginHost.instantiate(p); newFx.append(u); units[p.id] = u }
-                catch { self.onError?("Couldn't load \(p.name): \(error.localizedDescription)") }
+                do { let u = try await PluginHost.instantiate(p); newFx.append(u); units[p.id] = u; self.loadFailures[p.id] = nil }
+                catch { self.loadFailures[p.id] = error.localizedDescription; self.onError?("Couldn't load \(p.name): \(error.localizedDescription)") }
             }
             #endif
             guard s.generation == gen, self.strips[s.id] === s else { return }
@@ -539,6 +541,10 @@ final class AudioEngine {
     }
 
     func unit(trackID: UUID, specID: UUID) -> AVAudioUnit? { strips[trackID]?.units[specID] }
+
+    /// Why a plugin couldn't be loaded, by its spec's id (so opening its editor says so instead of "still loading").
+    private(set) var loadFailures: [UUID: String] = [:]
+    func loadFailure(_ specID: UUID) -> String? { loadFailures[specID] }
 
     /// Snapshot the live state of every plugin so it can be stored in the project.
     func captureState(of specID: UUID) -> Data? {
