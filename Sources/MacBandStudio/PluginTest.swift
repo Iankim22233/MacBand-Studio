@@ -31,6 +31,26 @@ enum PluginTest {
             check(strays.contains { $0.hasPrefix("TAL-Bitcrusher.component") && $0.contains("32-bit") }, "TAL-Bitcrusher (2008, 32-bit) is reported as such")
         }
 
+        // tempo: an Audio Unit can ask the host for the song's tempo and position
+        do {
+            let dd = AudioComponentDescription(componentType: kAudioUnitType_Effect, componentSubType: PluginHost.fourCC("dely"), componentManufacturer: PluginHost.fourCC("appl"), componentFlags: 0, componentFlagsMask: 0)
+            let delay = PluginSpec(format: .au, name: "AUDelay", vendor: "Apple", isInstrument: false, auType: dd.componentType, auSubtype: dd.componentSubType, auManufacturer: dd.componentManufacturer)
+            var loaded: AVAudioUnit?, done = false
+            Task { @MainActor in loaded = try? await PluginHost.instantiate(delay); done = true }
+            SelfTest.pump(40) { done }
+            if let u = loaded {
+                HostTransport.shared.set(bpm: 133.25, beat: 7.5, playing: true)
+                var hc = HostCallbackInfo(); var size = UInt32(MemoryLayout<HostCallbackInfo>.size)
+                let st = AudioUnitGetProperty(u.audioUnit, kAudioUnitProperty_HostCallbacks, kAudioUnitScope_Global, 0, &hc, &size)
+                var beat = 0.0, tempo = 0.0
+                let ok = st == noErr && hc.beatAndTempoProc?(hc.hostUserData, &beat, &tempo) == noErr
+                check(ok && abs(tempo - 133.25) < 0.001 && abs(beat - 7.5) < 0.001, "an Audio Unit can read the song's tempo and position from the host (\(tempo) bpm, beat \(beat))")
+                HostTransport.shared.set(bpm: 90, beat: 0, playing: false)
+                _ = hc.beatAndTempoProc?(hc.hostUserData, &beat, &tempo)
+                check(abs(tempo - 90) < 0.001, "…and sees a change of tempo (\(tempo) bpm)")
+            } else { check(false, "could not load Apple's AUDelay") }
+        }
+
         // a plug-in that crashes while loading (Toxic Biohazard, 2012): the failure is remembered, so its editor says why instead of "still loading"
         if let toxic = AVAudioUnitComponentManager.shared().components(matching: AudioComponentDescription()).first(where: { $0.name == "Toxic Biohazard" }) {
             _ = NSApplication.shared

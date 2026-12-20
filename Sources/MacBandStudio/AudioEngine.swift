@@ -587,7 +587,15 @@ final class AudioEngine {
     private var loopSource = Project()
 
     /// Let hosted VST3 plugins see the tempo and song position (arpeggiators, tempo-synced delays…).
+    private var lastHostTransport: (Double, Double, Bool)?
+    private var lastHostTransportTime = 0.0
     func updateHostTransport(bpm: Double, beat: Double, playing: Bool) {
+        HostTransport.shared.set(bpm: bpm, beat: beat, playing: playing)
+        // the Rosetta host is told by message, so only when something changed (the song's tempo is also wanted while it is stopped)
+        let sent = (bpm, beat, playing), now = CACurrentMediaTime()
+        if let last = lastHostTransport, last == sent, now - lastHostTransportTime < 1 { return }        // (and every second, for plugins loaded since)
+        lastHostTransport = sent; lastHostTransportTime = now
+        for u in masterUnits.values where RosettaHost.isWrapper(u) { RosettaHost.sendTransport(u, bpm: bpm, beat: beat, playing: playing) }
         for s in strips.values {
             #if canImport(CVST3Host)
             for u in s.units.values {

@@ -15,6 +15,8 @@
 #include <map>
 #import "MBVST3.h"
 #include "rebind.h"
+#include <atomic>
+#include <cmath>
 
 namespace {
 
@@ -28,7 +30,34 @@ struct Wrap {
     void *unit = nullptr;                    // the inner MBVST3AudioUnit (retained)
     UInt32 subtype = 0;
     bool standsInForAU = false;              // the inner unit is an old Audio Unit run with the colour-space fix, not the VST3 host
+    std::atomic<double> bpm{120}, beat{0};   // the app's transport (private SysEx message), answered to an old Audio Unit's host callbacks
+    std::atomic<bool> playing{false};
 };
+
+// The host callbacks an Audio Unit uses to read the tempo and position: it asks, we answer from the last message the app sent.
+OSStatus cbBeatAndTempo(void *u, Float64 *outBeat, Float64 *outTempo) {
+    Wrap *w = (Wrap *)u;
+    static std::atomic<bool> logged{false};
+    if (!logged.exchange(true)) os_log(OS_LOG_DEFAULT, "MBVST3: an old Audio Unit asked for the tempo (%.2f bpm)", (double)w->bpm);
+    if (outBeat) *outBeat = w->beat; if (outTempo) *outTempo = w->bpm;
+    return noErr;
+}
+OSStatus cbMusicalTime(void *u, UInt32 *outDelta, Float32 *outNum, UInt32 *outDen, Float64 *outDownbeat) {
+    Wrap *w = (Wrap *)u;
+    double beat = w->beat;
+    if (outDelta) *outDelta = 0;
+    if (outNum) *outNum = 4; if (outDen) *outDen = 4;
+    if (outDownbeat) *outDownbeat = floor(beat / 4.0) * 4.0;
+    return noErr;
+}
+OSStatus cbTransportState(void *u, Boolean *outPlaying, Boolean *outChanged, Float64 *outSample, Boolean *outCycling, Float64 *outCycleStart, Float64 *outCycleEnd) {
+    Wrap *w = (Wrap *)u;
+    if (outPlaying) *outPlaying = w->playing;
+    if (outChanged) *outChanged = false;
+    if (outSample) *outSample = w->beat * 60.0 / w->bpm * 48000.0;
+    if (outCycling) *outCycling = false; if (outCycleStart) *outCycleStart = 0; if (outCycleEnd) *outCycleEnd = 0;
+    return noErr;
+}
 
 std::mutex gLock;
 std::mutex gOpenLock;                       // creating an inner unit and picking it up must not interleave with another
@@ -64,6 +93,9 @@ OSStatus Open(void *self, AudioComponentInstance instance) {
         os_log(OS_LOG_DEFAULT, "MBVST3: opened the old Audio Unit -> %d", (int)e);
         if (e != noErr) return e;
         w->standsInForAU = true;
+        HostCallbackInfo hc = {};
+        hc.hostUserData = w; hc.beatAndTempoProc = cbBeatAndTempo; hc.musicalTimeLocationProc = cbMusicalTime; hc.transportStateProc = cbTransportState;
+        AudioUnitSetProperty(w->inner, kAudioUnitProperty_HostCallbacks, kAudioUnitScope_Global, 0, &hc, sizeof(hc));
         { std::lock_guard<std::mutex> g(gLock); gWraps[(void *)instance] = w; }
         return noErr;
     }
@@ -134,6 +166,8 @@ OSStatus fGetProperty(void *self, AudioUnitPropertyID p, AudioUnitScope s, Audio
 }
 
 OSStatus fSetProperty(void *self, AudioUnitPropertyID p, AudioUnitScope s, AudioUnitElement e, const void *data, UInt32 size) {
+    // the host's own callbacks would call back into the app for every render; an old Audio Unit keeps the ones answered here
+    if (p == kAudioUnitProperty_HostCallbacks && W(self)->standsInForAU) { return noErr; }
     return AudioUnitSetProperty(W(self)->inner, p, s, e, data, size);
 }
 
@@ -176,6 +210,7 @@ OSStatus fSysEx(void *self, const UInt8 *data, UInt32 n) {
     if (MBVST3ParseTransportMessage(data, n, &bpm, &beat, &playing)) {
         Wrap *w = W(self);
         if (w->unit) [(__bridge MBVST3AudioUnit *)w->unit setHostTempo:bpm beat:beat playing:playing];
+        if (w->standsInForAU) { w->bpm = bpm > 0 ? bpm : 120; w->beat = beat; w->playing = playing; }
         os_log(OS_LOG_DEFAULT, "MBVST3 transport %{public}.2f bpm, beat %{public}.3f, playing %d", bpm, beat, playing);
         return noErr;
     }
