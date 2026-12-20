@@ -60,6 +60,7 @@ Plugins that were never rebuilt for Apple silicon still work. They show a **ROSE
   another Rosetta plugin is already open when this first happens, macOS only notices the new entry after MacBand is restarted
   once, and the plugin says so. Audio Units macOS never registers and 32-bit or PowerPC plugins are listed under *Not usable*
   with the reason.
+* Tempo: plugins can read the song's tempo, beat and play state (also while stopped), including Intel plugins in the Rosetta host.
 * Developer: `--rosettatest` makes an Intel-only copy of a universal synth and checks scanning, loading, sound, pitch,
   saved state and the editor, plus every Intel-only VST3 actually installed.
 

@@ -458,6 +458,7 @@ final class Session: ObservableObject {
             engine.applyMix(project, beat: b)
             engine.updateHostTransport(bpm: project.bpm(at: b), beat: b, playing: true)
         }
+        else { engine.updateHostTransport(bpm: project.bpm(at: transport.beat), beat: transport.beat, playing: false) }     // plugins want the tempo while stopped too
         if transport.isPlaying != engine.isPlaying { transport.isPlaying = engine.isPlaying }
     }
 

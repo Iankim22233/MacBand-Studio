@@ -1,5 +1,6 @@
 import Foundation
 import AVFoundation
+import os
 import AudioToolbox
 import CoreAudioKit
 import AppKit
@@ -84,6 +85,7 @@ enum PluginHost {
         case .vst3:
             unit = try await VST3Support.instantiate(spec)
         }
+        if !RosettaHost.isWrapper(unit) { HostTransport.shared.attach(to: unit) }
         if let data = spec.state { restoreState(unit, data) }
         return unit
     }
@@ -511,6 +513,45 @@ private struct ParamRow: View {
                               NSApp.isActive ? 1 : 0, NSApp.keyWindow?.title ?? "-", ev.locationInWindow.x, ev.locationInWindow.y)
             handle?.write(line.data(using: .utf8)!)
             return ev
+        }
+    }
+}
+
+
+/// The project's tempo and position, as a plugin asks for them (a delay or arpeggiator that follows the song's tempo, for instance).
+/// Updated by the engine; plugins read it from whichever thread they render on.
+final class HostTransport: @unchecked Sendable {
+    static let shared = HostTransport()
+    private var lock = os_unfair_lock()
+    private var _bpm = 120.0, _beat = 0.0, _playing = false
+
+    var snapshot: (bpm: Double, beat: Double, playing: Bool) {
+        os_unfair_lock_lock(&lock); defer { os_unfair_lock_unlock(&lock) }
+        return (_bpm, _beat, _playing)
+    }
+    func set(bpm: Double, beat: Double, playing: Bool) {
+        os_unfair_lock_lock(&lock); defer { os_unfair_lock_unlock(&lock) }
+        _bpm = bpm > 0 ? bpm : 120; _beat = beat; _playing = playing
+    }
+
+    /// Lets an Audio Unit read the tempo. (Intel Audio Units run by the Rosetta host get it from a message instead.)
+    func attach(to unit: AVAudioUnit) {
+        let au = unit.auAudioUnit
+        au.musicalContextBlock = { [self] tempo, numerator, denominator, beatPosition, offsetToNextBeat, downbeat in
+            let t = snapshot
+            tempo?.pointee = t.bpm
+            numerator?.pointee = 4; denominator?.pointee = 4
+            beatPosition?.pointee = t.beat
+            offsetToNextBeat?.pointee = 0
+            downbeat?.pointee = (t.beat / 4).rounded(.down) * 4
+            return true
+        }
+        au.transportStateBlock = { [self] flags, samplePosition, cycleStart, cycleEnd in
+            let t = snapshot
+            flags?.pointee = t.playing ? [.moving] : [.changed]
+            samplePosition?.pointee = t.beat * 60 / t.bpm * 48_000
+            cycleStart?.pointee = 0; cycleEnd?.pointee = 0
+            return true
         }
     }
 }
