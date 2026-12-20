@@ -72,6 +72,7 @@ final class Session: ObservableObject {
     @Published var musicalTyping = false
     @Published var previewing = false                // hold B: playing from under the mouse until it is let go
     var previewReturnBeat = 0.0                      // where the playhead goes back to
+    var previewHeld: [(track: UUID, pitch: Int)] = []   // hold B over a note: the notes sounding until it is let go
     var previewSolo: UUID?                           // the one track heard while previewing a pattern
     var previewMouseOverride: ((NSWindow) -> NSPoint)?   // the tests say where the mouse is
     var keyWindowOverride: NSWindow?                 // …and which window has the keyboard

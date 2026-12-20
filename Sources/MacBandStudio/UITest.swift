@@ -429,11 +429,33 @@ import Foundation
             check(s.handleKeyEvent(bEvent(.keyDown, repeating: true)) == nil && s.previewing, "…holding it (the key repeating) keeps it going")
             check(s.handleKeyEvent(bEvent(.keyUp)) == nil && !s.previewing && s.transport.beat == 1.5 && !s.engine.isPlaying, "…and letting go of B stops it and puts the playhead back")
             s.previewMouseOverride = { _ in NSPoint(x: -50, y: -50) }       // the mouse is away from everything
-            check(s.handleKeyEvent(bEvent(.keyDown)) != nil && !s.previewing, "B with the mouse over nothing is left alone")
+            check(s.handleKeyEvent(bEvent(.keyDown)) == nil && !s.previewing, "B with the mouse over nothing does nothing, and its key is used up (no macOS error beep)")
+            check(s.handleKeyEvent(bEvent(.keyDown, repeating: true)) == nil, "…and so is the key repeating while it is held")
             let withCmd = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: win.windowNumber,
                                            context: nil, characters: "b", charactersIgnoringModifiers: "b", isARepeat: false, keyCode: 11)!
             s.previewMouseOverride = { _ in roll.convert(inRoll, to: nil) }
             check(s.handleKeyEvent(withCmd) != nil && !s.previewing, "⌘B (the sound browser) is not a preview")
+            // over a note: the note (or the selection) is held sounding as long as B is down, and the song is left alone
+            s.transport.beat = 1.5; s.transport.isPlaying = false
+            let noteA = Note(pitch: 62, start: 4, length: 0.5, velocity: 90), noteB = Note(pitch: 66, start: 4, length: 0.5, velocity: 80), noteC = Note(pitch: 70, start: 6, length: 0.5)
+            s.edit { p in p.tracks[loc.track].clips[loc.clip].notes.append(contentsOf: [noteA, noteB, noteC]) }
+            roll.needsLayout = true; roll.display()
+            let onA = CGPoint(x: keysW + (CGFloat(noteA.start) - rs.scrollX) * rs.ppb + 5, y: ry(62))
+            s.selectedNoteIDs = []
+            let one = roll.previewNotes(at: onA)
+            check(one?.track == tid && one?.notes.map { $0.pitch } == [62], "over a note the preview is that note (\(one?.notes.map { $0.pitch } ?? []))")
+            s.selectedNoteIDs = [noteA.id, noteB.id]
+            check(Set(roll.previewNotes(at: onA)?.notes.map { $0.pitch } ?? []) == [62, 66], "…or all the selected notes when it is one of them")
+            s.selectedNoteIDs = [noteC.id]
+            check(roll.previewNotes(at: onA)?.notes.map { $0.pitch } == [62], "…a note outside the selection is previewed alone")
+            check(roll.previewNotes(at: CGPoint(x: keysW + 30 * rs.ppb, y: ry(40))) == nil && roll.previewNotes(at: CGPoint(x: 10, y: ry(62))) == nil, "…empty space and the piano keys have no note to hold")
+            s.selectedNoteIDs = []
+            s.previewMouseOverride = { _ in roll.convert(onA, to: nil) }
+            check(s.handleKeyEvent(bEvent(.keyDown)) == nil && s.previewing && s.previewHeld.map { $0.pitch } == [62], "B over a note holds that note")
+            check(!s.engine.isPlaying && s.transport.beat == 1.5, "…without playing the song or moving the playhead")
+            check(s.handleKeyEvent(bEvent(.keyDown, repeating: true)) == nil && s.previewing && s.previewHeld.count == 1, "…and the key repeating keeps it held, not retriggered")
+            check(s.handleKeyEvent(bEvent(.keyUp)) == nil && !s.previewing && s.previewHeld.isEmpty && !s.engine.isPlaying && s.transport.beat == 1.5, "…letting go releases it")
+            s.edit { p in p.tracks[loc.track].clips[loc.clip].notes.removeAll { [noteA.id, noteB.id, noteC.id].contains($0.id) } }
             s.previewMouseOverride = nil; s.keyWindowOverride = nil; win.identifier = nil
             // not while recording
             s.transport.isRecording = true

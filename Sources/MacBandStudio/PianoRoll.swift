@@ -688,6 +688,14 @@ final class PianoRollView: PlatformView {
         return (max(0, c.start + beat(pt.x)), session.project.tracks[l.track].id)
     }
 
+    /// Hold B over a note: that note, or every selected note when it is one of them, is held sounding until B is let go.
+    fileprivate func previewNotesOfRoll(_ pt: CGPoint) -> (track: UUID, notes: [Note])? {
+        guard let c = clip, let l = loc, pt.x >= keysW, pt.y >= rulerH, let (n, _) = noteHit(pt) else { return nil }
+        let sel = session.selectedNoteIDs
+        let notes = sel.contains(n.id) ? c.notes.filter { sel.contains($0.id) } : [n]
+        return (session.project.tracks[l.track].id, notes)
+    }
+
     private func startSound(_ pitch: Int) {
         stopSound()
         guard let t = session.selectedTrackID else { return }
@@ -1225,6 +1233,7 @@ final class LaneView: PlatformView {
 
 extension PianoRollView: PreviewTarget {
     func previewSpot(at point: CGPoint) -> (beat: Double, track: UUID?)? { previewSpotOfRoll(point) }
+    func previewNotes(at point: CGPoint) -> (track: UUID, notes: [Note])? { previewNotesOfRoll(point) }
 }
 extension LaneView: PreviewTarget {
     func previewSpot(at point: CGPoint) -> (beat: Double, track: UUID?)? { previewSpotOfLane(point) }

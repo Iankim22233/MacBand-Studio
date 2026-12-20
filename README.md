@@ -128,7 +128,10 @@ Not yet: exporting the picture together with the bounce.
 Hold **B** with the mouse over the piano roll (or the velocity lane under it) and the music plays from the beat under the mouse, but only the pattern's own
 track, so you hear what you are editing. Hold **B** over the arrangement and the whole project plays from the beat under the mouse. Let go and it stops and the
 playhead goes back to where it was; a small PREVIEW sign shows while it plays. It works like holding Alt and the right mouse button in FL Studio. B does nothing
-while recording, while you are typing in a text field, or with the mouse over the piano keys.
+while recording, while you are typing in a text field, or with the mouse over the piano keys (its key press is used up there, so macOS doesn't beep).
+
+Hold **B** with the mouse **on a note** instead and that note keeps sounding for as long as you hold B, like holding a key down on a keyboard. If the note is
+one of several selected notes, the whole selection is held as a chord. The song doesn't play and the playhead doesn't move.
 
 ## Levels: Trim, Auto Balance, Bass
 

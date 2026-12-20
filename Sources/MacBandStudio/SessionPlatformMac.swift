@@ -158,6 +158,8 @@ extension Session {
             if event.charactersIgnoringModifiers == "b" {                                    // hold B: hear the music from under the mouse
                 if !event.isARepeat, let w = (self.keyWindowOverride ?? NSApp.keyWindow), self.previewKeyDown(window: w, windowPoint: self.previewMouseOverride?(w) ?? w.mouseLocationOutsideOfEventStream) { return nil }
                 if self.previewing { return nil }
+                // Nothing to preview under the mouse: the key is still B's, not a stray keystroke (which makes macOS beep), unless B is a piano key
+                if !self.musicalTyping { return nil }
             }
             if !self.musicalTyping, !event.isARepeat {
                 switch event.charactersIgnoringModifiers {
