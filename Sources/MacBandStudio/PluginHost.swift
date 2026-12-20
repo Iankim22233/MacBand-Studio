@@ -56,9 +56,18 @@ enum PluginHost {
             do {
                 unit = try await AVAudioUnit.instantiate(with: desc, options: [])
             } catch {
+                // 4097: the plugin crashed while loading (an old plugin that macOS can no longer run). Trying again only crashes it again.
+                if (error as NSError).code == 4097 {
+                    throw EngineError.message("\(spec.name) crashed while loading. It is probably too old to run on this version of macOS; look for a newer version.")
+                }
                 // Intel-only plugins on Apple silicon can still run out of process.
                 do { unit = try await AVAudioUnit.instantiate(with: desc, options: [.loadOutOfProcess]) }
-                catch { throw EngineError.message("\(spec.name) failed to load (\(error.localizedDescription))") }
+                catch {
+                    if (error as NSError).code == 4097 {
+                        throw EngineError.message("\(spec.name) crashed while loading. It is probably too old to run on this version of macOS; look for a newer version.")
+                    }
+                    throw EngineError.message("\(spec.name) failed to load (\(error.localizedDescription))")
+                }
             }
         case .vst3:
             unit = try await VST3Support.instantiate(spec)

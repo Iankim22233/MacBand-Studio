@@ -343,7 +343,7 @@ final class Session: ObservableObject {
         isDirty = true
     }
     func openMasterEditor(spec: PluginSpec) {
-        guard let u = engine.masterUnit(spec.id) else { errorMessage = "\(spec.name) is still loading."; return }
+        guard let u = engine.masterUnit(spec.id) else { errorMessage = engine.loadFailure(spec.id).map { "Couldn't load \(spec.name): \($0)" } ?? "\(spec.name) is still loading."; return }
         PluginWindows.shared.open(unit: u, title: "Master: \(spec.name)", key: spec.id)
     }
 
@@ -363,7 +363,7 @@ final class Session: ObservableObject {
         isDirty = true
     }
     func openEditor(trackID: UUID, spec: PluginSpec) {
-        guard let u = engine.unit(trackID: trackID, specID: spec.id) else { errorMessage = "\(spec.name) is still loading."; return }
+        guard let u = engine.unit(trackID: trackID, specID: spec.id) else { errorMessage = engine.loadFailure(spec.id).map { "Couldn't load \(spec.name): \($0)" } ?? "\(spec.name) is still loading."; return }
         PluginWindows.shared.open(unit: u, title: spec.name, key: spec.id)
     }
 
