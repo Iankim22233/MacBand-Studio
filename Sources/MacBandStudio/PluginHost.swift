@@ -52,21 +52,33 @@ enum PluginHost {
         case .au:
             let desc = AudioComponentDescription(componentType: spec.auType, componentSubType: spec.auSubtype,
                                                  componentManufacturer: spec.auManufacturer, componentFlags: 0, componentFlagsMask: 0)
+            if RosettaHost.isRescued(spec), RosettaHost.canRescue(spec) {         // crashed before: straight to the host with the fix
+                unit = try await RosettaHost.instantiate(spec)
+                break
+            }
             await primeOnMainThread(desc)
+            let crashed = EngineError.message("\(spec.name) crashed while loading. It is probably too old to run on this version of macOS; look for a newer version.")
             do {
                 unit = try await AVAudioUnit.instantiate(with: desc, options: [])
             } catch {
-                // 4097: the plugin crashed while loading (an old plugin that macOS can no longer run). Trying again only crashes it again.
-                if (error as NSError).code == 4097 {
-                    throw EngineError.message("\(spec.name) crashed while loading. It is probably too old to run on this version of macOS; look for a newer version.")
-                }
-                // Intel-only plugins on Apple silicon can still run out of process.
-                do { unit = try await AVAudioUnit.instantiate(with: desc, options: [.loadOutOfProcess]) }
-                catch {
-                    if (error as NSError).code == 4097 {
-                        throw EngineError.message("\(spec.name) crashed while loading. It is probably too old to run on this version of macOS; look for a newer version.")
+                // Old plugins that ask the retired ColorSync Manager for a profile crash while loading (4097, or -10875 once macOS has
+                // seen it crash). The Intel host gives them a valid one, so a failed Intel-only plugin gets that second chance.
+                let code = (error as NSError).code
+                if RosettaHost.canRescue(spec), code == 4097 || code == -10875 {
+                    RosettaHost.markRescued(spec)        // from now on the entry is prepared when MacBand starts
+                    do { unit = try await RosettaHost.instantiate(spec) }
+                    catch {
+                        // macOS doesn't notice a new entry in a Rosetta host that is already running for another plugin
+                        throw EngineError.message("\(spec.name) crashed while loading. MacBand has set up a fix for old plugins like it, which takes effect after you quit and reopen MacBand.")
                     }
-                    throw EngineError.message("\(spec.name) failed to load (\(error.localizedDescription))")
+                } else {
+                    // Intel-only plugins on Apple silicon can still run out of process.
+                    do { unit = try await AVAudioUnit.instantiate(with: desc, options: [.loadOutOfProcess]) }
+                    catch {
+                        if RosettaHost.canRescue(spec), let u = try? await RosettaHost.instantiate(spec) { RosettaHost.markRescued(spec); unit = u }
+                        else if (error as NSError).code == 4097 { throw crashed }
+                        else { throw EngineError.message("\(spec.name) failed to load (\(error.localizedDescription))") }
+                    }
                 }
             }
         case .vst3:

@@ -76,10 +76,15 @@ enum RosettaHost {
     static let bundleIdentifier = "com.macband.rosetta"
     static var wrapperURL: URL { componentsFolder.appendingPathComponent(bundleName, isDirectory: true) }
 
+    /// What identifies a plugin, for its entry's four-character code.
+    static func key(for spec: PluginSpec) -> String {
+        spec.format == .vst3 ? spec.vst3ClassID + "|" + spec.vst3Path : "au:\(spec.auType):\(spec.auSubtype):\(spec.auManufacturer)"
+    }
+
     /// A stable four-character code for a plugin, so the same plugin always maps to the same entry.
     static func subtype(for spec: PluginSpec) -> UInt32 {
         var h: UInt32 = 2166136261
-        for b in (spec.vst3ClassID + "|" + spec.vst3Path).utf8 { h = (h ^ UInt32(b)) &* 16777619 }
+        for b in key(for: spec).utf8 { h = (h ^ UInt32(b)) &* 16777619 }
         let alphabet = Array("0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ".utf8)
         var out: UInt32 = 0
         for _ in 0..<4 { out = (out << 8) | UInt32(alphabet[Int(h % 62)]); h /= 62 }
@@ -87,9 +92,9 @@ enum RosettaHost {
     }
 
     static func description(for spec: PluginSpec) -> AudioComponentDescription {
-        AudioComponentDescription(componentType: spec.isInstrument ? kAudioUnitType_MusicDevice : kAudioUnitType_Effect,
-                                  componentSubType: subtype(for: spec), componentManufacturer: manufacturer,
-                                  componentFlags: 0, componentFlagsMask: 0)
+        let type: UInt32 = spec.format == .au ? spec.auType : (spec.isInstrument ? kAudioUnitType_MusicDevice : kAudioUnitType_Effect)
+        return AudioComponentDescription(componentType: type, componentSubType: subtype(for: spec), componentManufacturer: manufacturer,
+                                         componentFlags: 0, componentFlagsMask: 0)
     }
 
     static func fourCCString(_ v: UInt32) -> String {
@@ -105,20 +110,35 @@ enum RosettaHost {
     /// What the wrapper needs to know about one plugin (kept in its Info.plist under MBVST3Plugins, by subtype).
     struct Entry: Equatable {
         var subtype: String, path: String, classID: String, name: String, instrument: Bool
-        var record: [String: Any] { ["path": path, "classID": classID, "name": name, "instrument": instrument] }
+        /// "vst3": the wrapper hosts the VST3 itself. "au": it stands in for an old Audio Unit that crashes when loaded the normal way.
+        var kind = "vst3"
+        var auType: UInt32 = 0, auSubtype: UInt32 = 0, auManufacturer: UInt32 = 0
+        var record: [String: Any] {
+            var r: [String: Any] = ["path": path, "classID": classID, "name": name, "instrument": instrument, "kind": kind]
+            if kind == "au" { r["auType"] = auType; r["auSubtype"] = auSubtype; r["auManufacturer"] = auManufacturer }
+            return r
+        }
         var component: [String: Any] {
-            ["type": instrument ? "aumu" : "aufx", "subtype": subtype, "manufacturer": "MBrs",
-             "name": "MacBand Rosetta: \(name)", "description": "\(name) (VST3, Intel) running through Rosetta",
-             "version": 65536, "factoryFunction": "MBVST3AUFactory", "sandboxSafe": true,
-             "tags": [instrument ? "Synth" : "Effects"]]
+            let type = kind == "au" ? RosettaHost.fourCCString(auType) : (instrument ? "aumu" : "aufx")
+            return ["type": type, "subtype": subtype, "manufacturer": "MBrs",
+                    "name": "MacBand Rosetta: \(name)", "description": kind == "au" ? "\(name) (Intel Audio Unit, with a fix for old plugins)" : "\(name) (VST3, Intel) running through Rosetta",
+                    "version": 65536, "factoryFunction": "MBVST3AUFactory", "sandboxSafe": true,
+                    "tags": [instrument ? "Synth" : "Effects"]]
         }
         init(_ spec: PluginSpec) {
-            subtype = RosettaHost.fourCCString(RosettaHost.subtype(for: spec)); path = spec.vst3Path
-            classID = spec.vst3ClassID; name = spec.name; instrument = spec.isInstrument
+            subtype = RosettaHost.fourCCString(RosettaHost.subtype(for: spec)); name = spec.name; instrument = spec.isInstrument
+            if spec.format == .au {
+                kind = "au"; classID = ""; path = PluginHost.bundlePath(for: spec) ?? ""
+                auType = spec.auType; auSubtype = spec.auSubtype; auManufacturer = spec.auManufacturer
+            } else { path = spec.vst3Path; classID = spec.vst3ClassID }
         }
         init?(subtype: String, record: [String: Any]) {
             guard let p = record["path"] as? String, let c = record["classID"] as? String, let n = record["name"] as? String else { return nil }
             self.subtype = subtype; path = p; classID = c; name = n; instrument = (record["instrument"] as? Bool) ?? true
+            kind = (record["kind"] as? String) ?? "vst3"
+            auType = (record["auType"] as? NSNumber)?.uint32Value ?? 0
+            auSubtype = (record["auSubtype"] as? NSNumber)?.uint32Value ?? 0
+            auManufacturer = (record["auManufacturer"] as? NSNumber)?.uint32Value ?? 0
         }
     }
 
@@ -203,7 +223,9 @@ enum RosettaHost {
 
     /// Adds every Intel-only plugin found by a scan to the wrapper, in the background, so they're registered before use.
     static func prepareWrappers(for plugins: [LibraryPlugin]) {
-        let specs = plugins.filter { $0.viaRosetta && $0.spec.format == .vst3 }.map { $0.spec }
+        // Intel VST3s, and old Audio Units that crashed when loaded before (their fix is prepared up front, so a Rosetta host
+        // that is already running when one is first used doesn't have to be restarted)
+        let specs = plugins.filter { ($0.viaRosetta && $0.spec.format == .vst3) || ($0.spec.format == .au && isRescued($0.spec)) }.map { $0.spec }
         guard !specs.isEmpty, available, let binary = wrapperBinary else { return }
         Task.detached(priority: .utility) { try? await WrapperWriter.shared.add(specs, binary: binary) }
     }
@@ -212,7 +234,24 @@ enum RosettaHost {
     static func instantiate(_ spec: PluginSpec) async throws -> AVAudioUnit {
         let desc = try await ensureWrapper(for: spec)
         do { return try await AVAudioUnit.instantiate(with: desc, options: .loadOutOfProcess) }
-        catch { throw EngineError.message("\(spec.name) (Intel VST3 via Rosetta) failed to load: \(error.localizedDescription)") }
+        catch { throw EngineError.message("\(spec.name) (Intel, via Rosetta) failed to load: \(error.localizedDescription)") }
+    }
+
+    // MARK: Old Audio Units that crash when loaded
+
+    private static let rescuedKey = "rosettaRescuedAudioUnits"
+    /// Audio Units that crashed when loaded the normal way and now go straight to the host with the fix.
+    static func isRescued(_ spec: PluginSpec) -> Bool { (UserDefaults.standard.stringArray(forKey: rescuedKey) ?? []).contains(key(for: spec)) }
+    static func markRescued(_ spec: PluginSpec) {
+        var all = UserDefaults.standard.stringArray(forKey: rescuedKey) ?? []
+        if !all.contains(key(for: spec)) { all.append(key(for: spec)); UserDefaults.standard.set(all, forKey: rescuedKey) }
+    }
+    /// An Audio Unit macOS ran and that crashed on loading can be retried in the Intel host (when it has Intel code only).
+    static func canRescue(_ spec: PluginSpec) -> Bool {
+        guard spec.format == .au, available else { return false }
+        // a 2012-style component macOS lists without a bundle location can't be checked, but it is Intel code by age
+        guard let path = PluginHost.bundlePath(for: spec), !path.isEmpty else { return true }
+        return isIntelOnly(URL(fileURLWithPath: path))
     }
 
     /// Whether an engine unit is one of the Rosetta wrappers.
@@ -256,7 +295,7 @@ private actor WrapperWriter {
             }
         }
         guard let have = RosettaHost.currentEntries() else { return 0 }
-        let keep = have.entries.filter { fm.fileExists(atPath: $0.value.path) }
+        let keep = have.entries.filter { $0.value.path.isEmpty || fm.fileExists(atPath: $0.value.path) }       // (no path: an old Audio Unit macOS lists without a location)
         let dropped = have.entries.count - keep.count
         guard dropped > 0 else { return 0 }
         if keep.isEmpty { try? fm.removeItem(at: RosettaHost.wrapperURL) }

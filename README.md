@@ -54,10 +54,12 @@ Plugins that were never rebuilt for Apple silicon still work. They show a **ROSE
   after a scan (macOS takes about ten seconds to notice a new one) and dropped when the plugin is deleted.
 * This needs Rosetta installed (`softwareupdate --install-rosetta`), and the Intel host in the app, which `build.sh`
   builds with `Scripts/build-rosetta-wrapper.sh`.
-* Not covered: very old plugins. Toxic Biohazard (2012) is an Intel Audio Unit that macOS does run, but it crashes in its
-  own image-loading code while building its window, so it can't be used. MacBand says so ("crashed while loading")
-  instead of staying on "loading". Audio Units macOS never registers and 32-bit or PowerPC plugins are listed under
-  *Not usable* with the reason.
+* Old Audio Units that crash while loading: Toxic Biohazard (2012) asks the retired ColorSync Manager for a screen profile and
+  crashes in macOS's Audio Unit host. When an Intel-only Audio Unit fails that way, MacBand loads it in its own Intel host with
+  that one call answered with sRGB, and remembers to do so from then on (an entry in the same *MacBand Rosetta* component). If
+  another Rosetta plugin is already open when this first happens, macOS only notices the new entry after MacBand is restarted
+  once, and the plugin says so. Audio Units macOS never registers and 32-bit or PowerPC plugins are listed under *Not usable*
+  with the reason.
 * Developer: `--rosettatest` makes an Intel-only copy of a universal synth and checks scanning, loading, sound, pitch,
   saved state and the editor, plus every Intel-only VST3 actually installed.
 

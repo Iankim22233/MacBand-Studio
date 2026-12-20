@@ -85,6 +85,42 @@ enum RosettaTest {
 
         // through the engine, like any other instrument
         var openEditors: [Any] = []       // editors stay open, as in the app: two Intel plug-ins' editors at once
+        // an old Audio Unit that crashes when macOS loads it (Toxic Biohazard, 2012): loaded in the Intel host with the colour-space fix
+        if let toxic = AVAudioUnitComponentManager.shared().components(matching: AudioComponentDescription()).first(where: { $0.name == "Toxic Biohazard" }) {
+            let d = toxic.audioComponentDescription
+            let tspec = PluginSpec(format: .au, name: toxic.name, vendor: toxic.manufacturerName, isInstrument: d.componentType == kAudioUnitType_MusicDevice,
+                                   auType: d.componentType, auSubtype: d.componentSubType, auManufacturer: d.componentManufacturer)
+            UserDefaults.standard.removeObject(forKey: "rosettaRescuedAudioUnits")
+            let tengine = AudioEngine()
+            var tq = Project(); tq.tempo = 120
+            var tt = Track(name: "Toxic", colorIndex: 1)
+            tt.instrument = InstrumentSpec(plugin: tspec)
+            var tc = Clip(name: "c", start: 0, length: 4)
+            tc.notes = [Note(pitch: 57, start: 0, length: 1.5)]
+            tt.clips = [tc]; tq.tracks = [tt]
+            tengine.syncTracks(tq.tracks)
+            SelfTest.pump(90) { tengine.strips[tt.id]?.instrument != nil && tengine.strips[tt.id]?.loading == false }
+            let tunit = tengine.strips[tt.id]?.instrument
+            check(tunit != nil, "Toxic Biohazard loads (it crashed before) — \(tengine.loadFailure(tspec.id) ?? "no error")")
+            check(RosettaHost.isRescued(tspec), "…and is remembered, so the next load goes straight to the fixed host")
+            if let tunit {
+                let tout = tmp.appendingPathComponent("toxic.wav")
+                try? fm.createDirectory(at: tmp, withIntermediateDirectories: true)
+                try? tengine.bounce(tq, to: tout) { _ in }
+                let ta = SelfTest.analyze(tout)
+                let tpeak = ta.samples.map { abs($0) }.max() ?? 0
+                check(tpeak > 0.005, String(format: "…and it plays a note (peak %.3f)", tpeak))
+                var tvc: NSViewController??
+                tunit.auAudioUnit.requestViewController { tvc = .some($0) }
+                SelfTest.pump(20) { tvc != nil }
+                if case .some(.some(let v)) = tvc {
+                    SelfTest.pump(10) { v.view.frame.width > 50 }
+                    check(v.view.frame.width > 50, "…and shows an editor (\(type(of: v)), \(Int(v.view.frame.width))×\(Int(v.view.frame.height)))")
+                    openEditors.append(v)
+                } else { check(false, "…and shows an editor") }
+            }
+            tengine.syncTracks([])
+        }
         let engine = AudioEngine()
         engine.onError = { print("ENGINE ERROR:", $0) }
         var q = Project(); q.tempo = 120

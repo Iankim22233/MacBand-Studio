@@ -14,6 +14,7 @@
 #include <vector>
 #include <map>
 #import "MBVST3.h"
+#include "rebind.h"
 
 namespace {
 
@@ -26,6 +27,7 @@ struct Wrap {
     std::vector<Listener *> listeners;
     void *unit = nullptr;                    // the inner MBVST3AudioUnit (retained)
     UInt32 subtype = 0;
+    bool standsInForAU = false;              // the inner unit is an old Audio Unit run with the colour-space fix, not the VST3 host
 };
 
 std::mutex gLock;
@@ -50,6 +52,21 @@ OSStatus Open(void *self, AudioComponentInstance instance) {
     w->subtype = outerDesc.componentSubType;
     static std::mutex once;
     static std::vector<UInt32> registered;
+    // An entry that stands in for an old Audio Unit: run the real one in this (Intel) process, with the colour-space fix in place.
+    NSDictionary *record = [MBVST3AudioUnit wrapperRecordForSubtype:outerDesc.componentSubType];
+    if ([record[@"kind"] isEqualToString:@"au"]) {
+        MBInstallLegacyColorSpaceFix();
+        AudioComponentDescription real = {(OSType)[record[@"auType"] unsignedIntValue], (OSType)[record[@"auSubtype"] unsignedIntValue],
+                                          (OSType)[record[@"auManufacturer"] unsignedIntValue], 0, 0};
+        AudioComponent realComp = AudioComponentFindNext(nullptr, &real);
+        if (!realComp) { os_log(OS_LOG_DEFAULT, "MBVST3: the old Audio Unit was not found"); return kAudioUnitErr_InvalidProperty; }
+        OSStatus e = AudioComponentInstanceNew(realComp, &w->inner);
+        os_log(OS_LOG_DEFAULT, "MBVST3: opened the old Audio Unit -> %d", (int)e);
+        if (e != noErr) return e;
+        w->standsInForAU = true;
+        { std::lock_guard<std::mutex> g(gLock); gWraps[(void *)instance] = w; }
+        return noErr;
+    }
     AudioComponentDescription d = innerDescription(outerDesc);
     {
         std::lock_guard<std::mutex> g(once);
@@ -90,7 +107,7 @@ OSStatus fInitialize(void *self) { return AudioUnitInitialize(W(self)->inner); }
 OSStatus fUninitialize(void *self) { return AudioUnitUninitialize(W(self)->inner); }
 
 OSStatus fGetPropertyInfo(void *self, AudioUnitPropertyID p, AudioUnitScope s, AudioUnitElement e, UInt32 *size, Boolean *writable) {
-    if (p == kAudioUnitProperty_CocoaUI) {
+    if (p == kAudioUnitProperty_CocoaUI && !W(self)->standsInForAU) {
         if (size) *size = sizeof(AudioUnitCocoaViewInfo);
         if (writable) *writable = false;
         return noErr;
@@ -103,7 +120,7 @@ OSStatus fGetPropertyInfo(void *self, AudioUnitPropertyID p, AudioUnitScope s, A
 }
 
 OSStatus fGetProperty(void *self, AudioUnitPropertyID p, AudioUnitScope s, AudioUnitElement e, void *data, UInt32 *size) {
-    if (p == kAudioUnitProperty_CocoaUI) {
+    if (p == kAudioUnitProperty_CocoaUI && !W(self)->standsInForAU) {
         if (!data || !size || *size < sizeof(AudioUnitCocoaViewInfo)) return kAudioUnitErr_InvalidPropertyValue;
         NSBundle *b = [MBVST3AudioUnit wrapperBundle] ?: [NSBundle bundleForClass:[MBVST3AudioUnit class]];
         AudioUnitCocoaViewInfo info;

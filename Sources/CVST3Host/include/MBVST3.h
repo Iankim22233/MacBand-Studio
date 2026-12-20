@@ -29,6 +29,8 @@ BOOL MBVST3ParseTransportMessage(const uint8_t *_Nullable bytes, uint32_t length
 
 /// The plugin named in the Info.plist of the wrapper component this code is running inside, if any.
 + (nullable NSDictionary *)wrapperInfoForDescription:(AudioComponentDescription)desc;
+/// The raw Info.plist record of one wrapper entry (a VST3's path and class, or the Audio Unit it stands in for).
++ (nullable NSDictionary *)wrapperRecordForSubtype:(UInt32)subtype;
 /// The Rosetta wrapper component's bundle (found by its identifier), when running inside it.
 + (nullable NSBundle *)wrapperBundle;
 
