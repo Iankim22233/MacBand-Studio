@@ -682,6 +682,20 @@ final class PianoRollView: PlatformView {
 
     private func beginChange() { if !didPush { session.pushUndo(); didPush = true } }
 
+    /// Hold B: the beat of the song under the mouse, and the pattern's own track (only it is heard).
+    fileprivate func previewSpotOfRoll(_ pt: CGPoint) -> (beat: Double, track: UUID?)? {
+        guard let c = clip, let l = loc, pt.x >= keysW else { return nil }
+        return (max(0, c.start + beat(pt.x)), session.project.tracks[l.track].id)
+    }
+
+    /// Hold B over a note: that note, or every selected note when it is one of them, is held sounding until B is let go.
+    fileprivate func previewNotesOfRoll(_ pt: CGPoint) -> (track: UUID, notes: [Note])? {
+        guard let c = clip, let l = loc, pt.x >= keysW, pt.y >= rulerH, let (n, _) = noteHit(pt) else { return nil }
+        let sel = session.selectedNoteIDs
+        let notes = sel.contains(n.id) ? c.notes.filter { sel.contains($0.id) } : [n]
+        return (session.project.tracks[l.track].id, notes)
+    }
+
     private func startSound(_ pitch: Int) {
         stopSound()
         guard let t = session.selectedTrackID else { return }
@@ -1032,6 +1046,11 @@ final class LaneView: PlatformView {
     private var loc: (track: Int, clip: Int)? { session.selectedClipLocation }
     private var clip: Clip? { loc.map { session.project.tracks[$0.track].clips[$0.clip] } }
 
+    fileprivate func previewSpotOfLane(_ pt: CGPoint) -> (beat: Double, track: UUID?)? {
+        guard let c = clip, let l = loc, pt.x >= keysW else { return nil }
+        return (max(0, c.start + beat(pt.x)), session.project.tracks[l.track].id)
+    }
+
     private func updatePlayhead() {
         guard let c = clip else { return }
         let px = x(session.transport.beat - c.start)
@@ -1207,4 +1226,15 @@ final class LaneView: PlatformView {
         guard session.lane == .volume, let l = loc, let hit = pointHit(pt) else { return }
         session.edit { $0.tracks[l.track].clips[l.clip].volume.removeAll { $0.id == hit.id } }
     }
+}
+
+
+// MARK: - Sound preview (hold B)
+
+extension PianoRollView: PreviewTarget {
+    func previewSpot(at point: CGPoint) -> (beat: Double, track: UUID?)? { previewSpotOfRoll(point) }
+    func previewNotes(at point: CGPoint) -> (track: UUID, notes: [Note])? { previewNotesOfRoll(point) }
+}
+extension LaneView: PreviewTarget {
+    func previewSpot(at point: CGPoint) -> (beat: Double, track: UUID?)? { previewSpotOfLane(point) }
 }

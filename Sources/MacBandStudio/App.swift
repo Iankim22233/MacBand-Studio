@@ -127,6 +127,14 @@ struct ContentView: View {
             }
         }
         .animation(.easeInOut(duration: 0.2), value: session.toast)
+        .overlay(alignment: .top) {
+            if session.previewing {                                      // hold B: a small sign that this is only a preview
+                HStack(spacing: 6) { Image(systemName: "play.fill").font(.system(size: 9)); Text("PREVIEW").font(.system(size: 11, weight: .bold)).kerning(1.5) }
+                    .foregroundStyle(.white).padding(.horizontal, 12).padding(.vertical, 5)
+                    .background(Capsule().fill(Theme.accent)).padding(.top, 54).allowsHitTesting(false).transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.12), value: session.previewing)
         .overlay { if dropTargeted { Rectangle().stroke(Theme.accent, lineWidth: 2).padding(4).allowsHitTesting(false) } }
         .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
             for p in providers {
