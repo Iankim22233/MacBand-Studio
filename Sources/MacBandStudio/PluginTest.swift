@@ -17,7 +17,8 @@ enum PluginTest {
         let i386 = NSBundleExecutableArchitectureI386, ppc = NSBundleExecutableArchitecturePPC
         check(PluginLibrary.unusableReason(archs: [arm], hasAudioComponents: true) == nil, "an Apple-silicon plugin is fine")
         check(PluginLibrary.unusableReason(archs: [arm, intel], hasAudioComponents: true) == nil, "…and so is a universal one")
-        check(PluginLibrary.unusableReason(archs: [intel], hasAudioComponents: true)?.contains("Intel-only") == true, "Intel-only: said so")
+        check(PluginLibrary.unusableReason(archs: [intel], hasAudioComponents: true) == nil, "an Intel-only Audio Unit is fine (macOS runs it through Rosetta)")
+        check(PluginLibrary.unusableReason(archs: [intel, i386], hasAudioComponents: false)?.contains("old-format") == true, "…unless macOS never registered it (a 2012 FL Studio plug-in)")
         check(PluginLibrary.unusableReason(archs: [i386, ppc], hasAudioComponents: false)?.contains("32-bit / PowerPC") == true, "a 2008 i386 + PowerPC plugin: said so")
         check(PluginLibrary.unusableReason(archs: [arm], hasAudioComponents: false)?.contains("old-format") == true, "an Audio Unit without a registration entry: said so")
 

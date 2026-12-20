@@ -97,6 +97,13 @@ private struct PluginRow: View {
             Text(plugin.spec.name).font(.system(size: 12.5))
             Text(plugin.spec.vendor).font(.system(size: 11)).foregroundStyle(Theme.faint)
             Spacer()
+            if plugin.viaRosetta {
+                Text("ROSETTA")
+                    .font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.accent)
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(Rectangle().fill(Theme.accent.opacity(0.14)))
+                    .help("This plugin only has Intel code, so macOS runs it through Rosetta.")
+            }
             Text(plugin.spec.format == .au ? "AU" : "VST3")
                 .font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.dim)
                 .padding(.horizontal, 6).padding(.vertical, 2)

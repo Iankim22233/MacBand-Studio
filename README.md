@@ -42,6 +42,23 @@ Notes on the Apple libraries:
 * Logic's *synth* instruments (Alchemy, Retro Synth, ES2…) and Drum Kit Designer are plugins that only run inside
   Apple's apps, so they can't be loaded here. The sampled instruments are what's available.
 
+### Intel-only plugins (Rosetta)
+
+Plugins that were never rebuilt for Apple silicon still work. They show a **ROSETTA** tag in the Plugin Manager.
+
+* An Intel **Audio Unit** is hosted by macOS itself in an Intel helper process; MacBand just lists it.
+* An Intel **VST3** can't be loaded into this app, so MacBand writes one small wrapper, `MacBand Rosetta.component`, into
+  `~/Library/Audio/Plug-Ins/Components`. It holds an Intel build of the same VST3 host the app uses, with an entry per
+  plugin. macOS runs it in that Intel helper under Rosetta and carries the audio, notes, saved state, playhead tempo and
+  the plugin's editor window across, so the plugin behaves like any other. Wrapper entries are prepared in the background
+  after a scan (macOS takes about ten seconds to notice a new one) and dropped when the plugin is deleted.
+* This needs Rosetta installed (`softwareupdate --install-rosetta`), and the Intel host in the app, which `build.sh`
+  builds with `Scripts/build-rosetta-wrapper.sh`.
+* Not covered: old Audio Units macOS never registers (a 2012 plugin with no `AudioComponents` entry, such as Toxic
+  Biohazard), and 32-bit or PowerPC plugins. They're listed under *Not usable* with the reason.
+* Developer: `--rosettatest` makes an Intel-only copy of a universal synth and checks scanning, loading, sound, pitch,
+  saved state and the editor, plus every Intel-only VST3 actually installed.
+
 ## Drums
 
 * Drum tracks show the General MIDI drum names (Kick, Snare, Closed Hi-Hat…) as colour-coded pads beside the piano roll.
@@ -163,7 +180,7 @@ when the engine switches to offline rendering. Both apps now reload the sounds b
 ## Developer flags (run `MacBandStudio --flag`)
 
 `--selftest` · `--uitest` · `--soundtest` (library, loading, rendering, audition) · `--soundtest-live` (decay envelopes) ·
-`--steptest` · `--scoretest` (notation engine) · `--scoreuitest` (mouse and keyboard editing) · `--toolstest` · `--videotest` · `--videomake out.mov` (a test movie) · `--balancetest` · `--visualtest` · `--visualshots <dir>` · `--jamtest` · `--jamshots <dir>` · `--autosavetest` · `--projecttest` · `--bandtest` (GarageBand import) · `--mastertest` (Master track effects) · `--introshots <dir>` · `--soundtest-after` · `--stresstest <plugin>` ·
+`--steptest` · `--scoretest` (notation engine) · `--scoreuitest` (mouse and keyboard editing) · `--toolstest` · `--rosettatest` (Intel plugins through Rosetta) · `--videotest` · `--videomake out.mov` (a test movie) · `--balancetest` · `--visualtest` · `--visualshots <dir>` · `--jamtest` · `--jamshots <dir>` · `--autosavetest` · `--projecttest` · `--bandtest` (GarageBand import) · `--mastertest` (Master track effects) · `--introshots <dir>` · `--soundtest-after` · `--stresstest <plugin>` ·
 `--scoreshots <dir>` (renders test scores to PNG) · `--scoreexport <dir>` (PDF + MusicXML) ·
 `--demo-song [--demo-panel editor|steps|score|mixer|sounds] [--demo-track N] [--demo-video movie.mov [--demo-video-beat N]] [--demo-shot out.png]` ·
 `--eventlog` (mouse events to `~/Library/Logs/MacBand-events.log`).

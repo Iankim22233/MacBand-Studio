@@ -99,6 +99,8 @@ enum PluginHost {
 struct LibraryPlugin: Identifiable, Hashable {
     var spec: PluginSpec
     var path: String
+    /// Intel-only plugin that runs through Rosetta.
+    var viaRosetta = false
     var id: String { spec.key }
 }
 
@@ -135,6 +137,8 @@ final class PluginLibrary: ObservableObject {
             self.plugins = found
             self.skipped = (skipped + auSkipped).sorted()
             self.blocked = PluginLibrary.findQuarantined()
+            Task.detached(priority: .utility) { await RosettaHost.pruneWrappers() }
+            RosettaHost.prepareWrappers(for: found)
             self.scanning = false
             if self.rescanQueued { self.rescanQueued = false; self.rescan() }
         }
@@ -143,8 +147,10 @@ final class PluginLibrary: ObservableObject {
     /// Why a plugin bundle can't be used here, from the processor types it contains (nil if it should work).
     nonisolated static func unusableReason(archs: [Int], hasAudioComponents: Bool) -> String? {
         if !archs.contains(NSBundleExecutableArchitectureARM64) {
+            // Intel code is fine (macOS runs it through Rosetta) as long as the Audio Unit is registered at all.
             if archs.contains(NSBundleExecutableArchitectureX86_64) {
-                return "Intel-only, can't run in this Apple-silicon app — look for an Apple-silicon or universal version, or a VST3"
+                if !hasAudioComponents { return "an old-format Audio Unit that macOS doesn't register — look for a newer version, or a VST3" }
+                return nil
             }
             if !archs.isEmpty {
                 return "an old 32-bit / PowerPC plugin that macOS can no longer run — look for a newer 64-bit AU or VST3 version"
@@ -161,7 +167,7 @@ final class PluginLibrary: ObservableObject {
         for root in [PluginFolders.components, PluginFolders.systemRoot.appendingPathComponent("Components")] {
             guard let items = try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) else { continue }
             for u in items where u.pathExtension.lowercased() == "component" {
-                if registered.contains(u.path) || PluginHost.isQuarantined(u.path) { continue }      // blocked ones are listed separately
+                if registered.contains(u.path) || PluginHost.isQuarantined(u.path) || u.lastPathComponent.hasPrefix(RosettaHost.bundlePrefix) { continue }      // blocked ones are listed separately
                 let b = Bundle(url: u)
                 let archs = b?.executableArchitectures?.map { $0.intValue } ?? []
                 let comps = b?.object(forInfoDictionaryKey: "AudioComponents") as? [Any]
@@ -182,10 +188,12 @@ final class PluginLibrary: ObservableObject {
             let isInst = d.componentType == kAudioUnitType_MusicDevice
             let isFx = d.componentType == kAudioUnitType_Effect || d.componentType == kAudioUnitType_MusicEffect
             guard isInst || isFx else { continue }
+            if d.componentManufacturer == RosettaHost.manufacturer { continue }       // MacBand's own Rosetta wrappers show up as their VST3
             if PluginHost.isQuarantined(c.componentURL?.path ?? "") { continue }
             let spec = PluginSpec(format: .au, name: c.name, vendor: c.manufacturerName, isInstrument: isInst,
                                   auType: d.componentType, auSubtype: d.componentSubType, auManufacturer: d.componentManufacturer)
-            out.append(LibraryPlugin(spec: spec, path: c.componentURL?.path ?? ""))
+            let intel = c.componentURL.map { RosettaHost.isIntelOnly($0) } ?? false      // macOS itself runs these through Rosetta
+            out.append(LibraryPlugin(spec: spec, path: c.componentURL?.path ?? "", viaRosetta: intel))
         }
         // Drop duplicate registrations
         var seen = Set<String>()
@@ -227,7 +235,8 @@ final class PluginLibrary: ObservableObject {
             func launch() -> Bool {
                 guard next < bundles.count else { return false }
                 let b = bundles[next]; next += 1
-                group.addTask { await PluginLibrary.probe(bundle: b, exe: exe) }
+                let intel = RosettaHost.available && RosettaHost.isIntelOnly(b)
+                group.addTask { intel ? await RosettaHost.scan(bundle: b) : await PluginLibrary.probe(bundle: b, exe: exe) }
                 return true
             }
             for _ in 0..<4 { _ = launch() }
@@ -239,9 +248,12 @@ final class PluginLibrary: ObservableObject {
         for b in bundles where !results.contains(where: { $0.path == b.path }) {
             let archs = Bundle(url: b)?.executableArchitectures?.map { $0.intValue } ?? []
             let hasARM = archs.contains(NSBundleExecutableArchitectureARM64)
-            let why = (!archs.isEmpty && !hasARM)
-                ? "Intel-only, can't run in this Apple-silicon app — use its AU version if it has one"
-                : "couldn't be loaded"
+            let why: String
+            if !archs.isEmpty && !hasARM {
+                why = RosettaHost.available
+                    ? "Intel-only, and it couldn't be loaded through Rosetta"
+                    : "Intel-only — \(RosettaHost.unavailableReason)"
+            } else { why = "couldn't be loaded" }
             skipped.append("\(b.lastPathComponent) (\(why))")
         }
         return (results, skipped.sorted())
@@ -276,12 +288,12 @@ final class PluginLibrary: ObservableObject {
         return p.terminationStatus == 0
     }
 
-    nonisolated static func probe(bundle: URL, exe: String) async -> [LibraryPlugin] {
+    nonisolated static func probe(bundle: URL, exe: String, arguments: [String]? = nil, viaRosetta: Bool = false) async -> [LibraryPlugin] {
         await withCheckedContinuation { cont in
             DispatchQueue.global().async {
                 let p = Process()
                 p.executableURL = URL(fileURLWithPath: exe)
-                p.arguments = ["--scan-vst3", bundle.path]
+                p.arguments = arguments ?? ["--scan-vst3", bundle.path]
                 let pipe = Pipe()
                 p.standardOutput = pipe
                 p.standardError = FileHandle.nullDevice
@@ -296,7 +308,7 @@ final class PluginLibrary: ObservableObject {
                     guard let name = d["name"] as? String, let cid = d["classID"] as? String else { return nil }
                     var spec = PluginSpec(format: .vst3, name: name, vendor: d["vendor"] as? String ?? "", isInstrument: d["instrument"] as? Bool ?? false)
                     spec.vst3Path = bundle.path; spec.vst3ClassID = cid
-                    return LibraryPlugin(spec: spec, path: bundle.path)
+                    return LibraryPlugin(spec: spec, path: bundle.path, viaRosetta: viaRosetta)
                 }
                 cont.resume(returning: plugins)
             }

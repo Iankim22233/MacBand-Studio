@@ -28,6 +28,8 @@
 using namespace Steinberg;
 using namespace Steinberg::Vst;
 
+static __weak MBVST3AudioUnit *gLastCreated;
+
 // MARK: - Host-side interface implementations
 
 namespace {
@@ -196,6 +198,28 @@ tresult PLUGIN_API PlugFrame::resizeView(IPlugView *view, ViewRect *newSize) {
     return YES;
 }
 
+/// When this code runs inside the Rosetta wrapper component (an Intel build that macOS hosts under Rosetta), the plugin
+/// to load is named in the bundle's Info.plist (MBVST3Plugins, by subtype) rather than registered at run time.
++ (nullable NSBundle *)wrapperBundle {
+    return [NSBundle bundleWithIdentifier:@"com.macband.rosetta"];
+}
+
++ (nullable NSDictionary *)wrapperInfoForDescription:(AudioComponentDescription)desc {
+    UInt32 st = desc.componentSubType;
+    char code[5] = {(char)(st >> 24), (char)(st >> 16), (char)(st >> 8), (char)st, 0};
+    // read the file itself: a helper process that has been running for a while holds the Info.plist it saw when it
+    // first loaded the wrapper, which doesn't list plugins added since
+    NSBundle *bundle = [self wrapperBundle];
+    NSDictionary *plist = bundle ? [NSDictionary dictionaryWithContentsOfURL:[bundle.bundleURL URLByAppendingPathComponent:@"Contents/Info.plist"]] : nil;
+    NSDictionary *rec = (plist ?: bundle.infoDictionary)[@"MBVST3Plugins"][[NSString stringWithUTF8String:code]];
+    NSString *path = rec[@"path"], *cid = rec[@"classID"];
+    if (!path || !cid) return nil;
+    return @{@"path": path, @"cid": cid, @"name": rec[@"name"] ?: @"VST3 plugin",
+             @"inst": @(desc.componentType == kAudioUnitType_MusicDevice)};
+}
+
++ (nullable MBVST3AudioUnit *)lastCreated { return gLastCreated; }
+
 + (NSArray<NSDictionary *> *)scanBundleAtPath:(NSString *)path {
     std::string err;
     auto module = VST3::Hosting::Module::create(path.UTF8String, err);
@@ -222,6 +246,7 @@ tresult PLUGIN_API PlugFrame::resizeView(IPlugView *view, ViewRect *newSize) {
 
     NSDictionary *info;
     @synchronized ([MBVST3AudioUnit class]) { info = Registry()[@(desc.componentSubType)]; }
+    if (!info) info = [MBVST3AudioUnit wrapperInfoForDescription:desc];
     if (!info) {
         if (outError) *outError = [NSError errorWithDomain:@"MacBand" code:1 userInfo:@{NSLocalizedDescriptionKey: @"Unknown VST3 plugin."}];
         return nil;
@@ -295,6 +320,7 @@ tresult PLUGIN_API PlugFrame::resizeView(IPlugView *view, ViewRect *newSize) {
         return nil;
     }
     _inst = made;
+    gLastCreated = self;
 
     AVAudioFormat *fmt = [[AVAudioFormat alloc] initStandardFormatWithSampleRate:44100 channels:2];
     AUAudioUnitBus *outBus = [[AUAudioUnitBus alloc] initWithFormat:fmt error:nil];
@@ -573,3 +599,32 @@ static void HandleMIDI(Instance &i, const uint8_t *d, int len, int32 offset) {
 }
 
 @end
+
+// MARK: - Transport message for Rosetta wrappers
+
+NSData *MBVST3MakeTransportMessage(double bpm, double beat, BOOL playing) {
+    char text[96];
+    int n = snprintf(text, sizeof text, "MBT %.4f %.5f %d", bpm, beat, playing ? 1 : 0);
+    NSMutableData *d = [NSMutableData dataWithCapacity:n + 3];
+    const uint8_t head[2] = {0xF0, 0x7D}, tail = 0xF7;
+    [d appendBytes:head length:2];
+    [d appendBytes:text length:n];
+    [d appendBytes:&tail length:1];
+    return d;
+}
+
+BOOL MBVST3ParseTransportMessage(const uint8_t *bytes, uint32_t length, double *bpm, double *beat, BOOL *playing) {
+    if (!bytes || length < 8 || bytes[0] != 0xF0 || bytes[1] != 0x7D || bytes[2] != 'M' || bytes[3] != 'B' || bytes[4] != 'T') return NO;
+    char text[96];
+    uint32_t n = length - 2;                            // without F0 7D
+    if (n >= sizeof text) return NO;
+    memcpy(text, bytes + 2, n);
+    if (text[n - 1] == (char)0xF7) n--;
+    text[n] = 0;
+    double b = 0, p = 0; int play = 0;
+    if (sscanf(text, "MBT %lf %lf %d", &b, &p, &play) != 3) return NO;
+    if (bpm) *bpm = b;
+    if (beat) *beat = p;
+    if (playing) *playing = play != 0;
+    return YES;
+}

@@ -584,7 +584,10 @@ final class AudioEngine {
     func updateHostTransport(bpm: Double, beat: Double, playing: Bool) {
         for s in strips.values {
             #if canImport(CVST3Host)
-            for u in s.units.values { (u.auAudioUnit as? MBVST3AudioUnit)?.setHostTempo(bpm, beat: beat, playing: playing) }
+            for u in s.units.values {
+                if let v = u.auAudioUnit as? MBVST3AudioUnit { v.setHostTempo(bpm, beat: beat, playing: playing) }
+                else if RosettaHost.isWrapper(u) { RosettaHost.sendTransport(u, bpm: bpm, beat: beat, playing: playing) }       // an Intel VST3 in Rosetta's helper
+            }
             #endif
         }
     }
