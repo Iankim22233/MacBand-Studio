@@ -204,14 +204,17 @@ tresult PLUGIN_API PlugFrame::resizeView(IPlugView *view, ViewRect *newSize) {
     return [NSBundle bundleWithIdentifier:@"com.macband.rosetta"];
 }
 
-+ (nullable NSDictionary *)wrapperInfoForDescription:(AudioComponentDescription)desc {
-    UInt32 st = desc.componentSubType;
++ (nullable NSDictionary *)wrapperRecordForSubtype:(UInt32)st {
     char code[5] = {(char)(st >> 24), (char)(st >> 16), (char)(st >> 8), (char)st, 0};
     // read the file itself: a helper process that has been running for a while holds the Info.plist it saw when it
     // first loaded the wrapper, which doesn't list plugins added since
     NSBundle *bundle = [self wrapperBundle];
     NSDictionary *plist = bundle ? [NSDictionary dictionaryWithContentsOfURL:[bundle.bundleURL URLByAppendingPathComponent:@"Contents/Info.plist"]] : nil;
-    NSDictionary *rec = (plist ?: bundle.infoDictionary)[@"MBVST3Plugins"][[NSString stringWithUTF8String:code]];
+    return (plist ?: bundle.infoDictionary)[@"MBVST3Plugins"][[NSString stringWithUTF8String:code]];
+}
+
++ (nullable NSDictionary *)wrapperInfoForDescription:(AudioComponentDescription)desc {
+    NSDictionary *rec = [self wrapperRecordForSubtype:desc.componentSubType];
     NSString *path = rec[@"path"], *cid = rec[@"classID"];
     if (!path || !cid) return nil;
     return @{@"path": path, @"cid": cid, @"name": rec[@"name"] ?: @"VST3 plugin",

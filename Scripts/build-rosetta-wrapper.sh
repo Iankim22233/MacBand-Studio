@@ -24,9 +24,10 @@ for f in "${SOURCES[@]}"; do
 done
 wait
 mkdir -p "$OUT"
-LIBS=(-framework AudioToolbox -framework AVFoundation -framework AppKit -framework CoreAudioKit -framework CoreMIDI -framework Foundation)
+LIBS=(-framework AudioToolbox -framework AVFoundation -framework AppKit -framework CoreAudioKit -framework CoreMIDI -framework Foundation -framework CoreGraphics)
 xcrun clang++ "${FLAGS[@]}" -c Scripts/rosetta/rosetta_au.mm -o "$WORK/rosetta_au.o.x"
-xcrun clang++ -arch x86_64 -mmacosx-version-min=14.0 -fobjc-arc -bundle -o "$OUT/MBVST3Wrapper" "$WORK/rosetta_au.o.x" "$WORK"/*.o "${LIBS[@]}"
+xcrun clang -arch x86_64 -mmacosx-version-min=14.0 -O2 -Wno-deprecated-declarations -c Scripts/rosetta/rebind.c -o "$WORK/rebind.o.x"
+xcrun clang++ -arch x86_64 -mmacosx-version-min=14.0 -fobjc-arc -bundle -o "$OUT/MBVST3Wrapper" "$WORK/rosetta_au.o.x" "$WORK/rebind.o.x" "$WORK"/*.o "${LIBS[@]}"
 # command-line scanner: lists the classes in an Intel VST3 (the app itself can't load one)
 xcrun clang++ "${FLAGS[@]}" -c Scripts/rosetta/scan_main.mm -o "$WORK/scan_main.o.x"
 xcrun clang++ -arch x86_64 -mmacosx-version-min=14.0 -o "$OUT/MBVST3Scan" "$WORK/scan_main.o.x" "$WORK"/*.o "${LIBS[@]}"

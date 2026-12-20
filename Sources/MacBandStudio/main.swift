@@ -95,6 +95,7 @@ if CommandLine.arguments.contains("--headertest") { exit(MainActor.assumeIsolate
 if CommandLine.arguments.contains("--projecttest") { exit(MainActor.assumeIsolated { ProjectTest.run() }) }
 if CommandLine.arguments.contains("--autosavetest") { exit(MainActor.assumeIsolated { AutosaveTest.run() }) }
 if CommandLine.arguments.contains("--rosettatest") { exit(MainActor.assumeIsolated { RosettaTest.run() }) }
+if let i = CommandLine.arguments.firstIndex(of: "--loadplugin"), i + 1 < CommandLine.arguments.count { exit(MainActor.assumeIsolated { PluginTest.load(named: CommandLine.arguments[i + 1]) }) }
 if CommandLine.arguments.contains("--plugintest") { exit(MainActor.assumeIsolated { PluginTest.run() }) }
 if CommandLine.arguments.contains("--jamtest") { exit(MainActor.assumeIsolated { JamTest.run() }) }
 if let i = CommandLine.arguments.firstIndex(of: "--jamshots"), i + 1 < CommandLine.arguments.count {

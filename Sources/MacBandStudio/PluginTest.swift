@@ -30,8 +30,49 @@ enum PluginTest {
         if FileManager.default.fileExists(atPath: tal.path), !PluginHost.isQuarantined(tal.path) {
             check(strays.contains { $0.hasPrefix("TAL-Bitcrusher.component") && $0.contains("32-bit") }, "TAL-Bitcrusher (2008, 32-bit) is reported as such")
         }
+
+        // a plug-in that crashes while loading (Toxic Biohazard, 2012): the failure is remembered, so its editor says why instead of "still loading"
+        if let toxic = AVAudioUnitComponentManager.shared().components(matching: AudioComponentDescription()).first(where: { $0.name == "Toxic Biohazard" }) {
+            _ = NSApplication.shared
+            let d = toxic.audioComponentDescription
+            let spec = PluginSpec(format: .au, name: toxic.name, vendor: toxic.manufacturerName, isInstrument: true,
+                                  auType: d.componentType, auSubtype: d.componentSubType, auManufacturer: d.componentManufacturer)
+            let s = Session()
+            var t = Track(name: "Toxic", colorIndex: 0)
+            t.instrument = InstrumentSpec(plugin: spec)
+            var p = Project(); p.tracks = [t]
+            s.project = p
+            s.engine.syncTracks(p.tracks)
+            SelfTest.pump(40) { s.engine.strips[t.id]?.loading == false }
+            let why = s.engine.loadFailure(spec.id)
+            check(why?.contains("crashed while loading") == true, "a plug-in that crashes while loading: the reason is remembered (\(why ?? "nothing"))")
+            s.openEditor(trackID: t.id, spec: spec)
+            check(s.errorMessage?.contains("still loading") == false && s.errorMessage?.contains("crashed") == true, "…and opening its editor says so, not \"still loading\" (\(s.errorMessage ?? "nothing"))")
+            s.engine.syncTracks([])
+        }
         print(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")
         return failures == 0 ? 0 : 1
+    }
+}
+
+extension PluginTest {
+    /// `--loadplugin NAME`: loads the first plugin whose name contains NAME the way the app does and reports how long it took, or why not.
+    static func load(named name: String) -> Int32 {
+        _ = NSApplication.shared
+        let lib = PluginLibrary.shared
+        lib.rescan()
+        SelfTest.pump(120) { !lib.scanning }
+        guard let p = lib.plugins.first(where: { $0.spec.name.localizedCaseInsensitiveContains(name) }) else { print("no plugin named \(name)"); return 2 }
+        print("loading \(p.spec.name) (\(p.spec.format.rawValue))…")
+        let t0 = Date()
+        var result: String?
+        Task { @MainActor in
+            do { let u = try await PluginHost.instantiate(p.spec); result = "loaded, in process: \(u.auAudioUnit.isLoadedInProcess)" }
+            catch { result = "failed: \(error.localizedDescription)" }
+        }
+        SelfTest.pump(60) { result != nil }
+        print(String(format: "%.1fs — ", Date().timeIntervalSince(t0)) + (result ?? "STILL LOADING after 60 s"))
+        return result?.hasPrefix("loaded") == true ? 0 : 1
     }
 }
 #endif
