@@ -11,6 +11,10 @@ enum VST3Support {
     private static let lock = NSLock()
 
     static func instantiate(_ spec: PluginSpec) async throws -> AVAudioUnit {
+        // A plugin with no Apple-silicon code can't be loaded into this process: run it through Rosetta instead.
+        if RosettaHost.isAppleSilicon, RosettaHost.isIntelOnly(URL(fileURLWithPath: spec.vst3Path)) {
+            return try await RosettaHost.instantiate(spec)
+        }
         let key = spec.key
         let subtype: UInt32 = {
             lock.lock(); defer { lock.unlock() }
