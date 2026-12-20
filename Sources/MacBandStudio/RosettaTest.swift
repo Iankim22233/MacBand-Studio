@@ -103,6 +103,17 @@ enum RosettaTest {
             let tunit = tengine.strips[tt.id]?.instrument
             check(tunit != nil, "Toxic Biohazard loads (it crashed before) — \(tengine.loadFailure(tspec.id) ?? "no error")")
             check(RosettaHost.isRescued(tspec), "…and is remembered, so the next load goes straight to the fixed host")
+            if tunit != nil {
+                // dragging the playhead during playback re-sets host callbacks on a plugin in another process: used to crash the app
+                tengine.reloadSequence(tq, metronome: false)
+                tengine.play()
+                for i in 0..<400 {
+                    tengine.position = Double((i * 7) % 16) * 0.25
+                    RunLoop.current.run(until: Date().addingTimeInterval(0.012))
+                }
+                tengine.stop()
+                check(true, "…and survives moving the playhead 400 times while playing")
+            }
             if let tunit {
                 let tout = tmp.appendingPathComponent("toxic.wav")
                 try? fm.createDirectory(at: tmp, withIntermediateDirectories: true)

@@ -581,7 +581,9 @@ final class AudioEngine {
     /// Song position in beats (the sequence itself is offset by `MIDIFile.playbackLead`).
     var position: Double {
         get { loopSource.loopWrapped(max(0, sequencer.currentPositionInBeats - MIDIFile.playbackLead)) }
-        set { sequencer.currentPositionInBeats = max(0, newValue) + MIDIFile.playbackLead }
+        // Moving the sequencer makes Apple's code set the host callbacks on every plugin it feeds; on a plugin in another process
+        // that races with the audio thread rendering it (a crash when dragging the playhead during playback).
+        set { let raw = max(0, newValue) + MIDIFile.playbackLead; whileRenderPaused { sequencer.currentPositionInBeats = raw } }
     }
     /// Project whose loop settings define how raw sequence time maps back onto the song.
     private var loopSource = Project()
@@ -702,8 +704,10 @@ final class AudioEngine {
     func play() {
         startEngine()
         // Start a hair early so events exactly on the start position aren't skipped.
-        sequencer.currentPositionInBeats = max(0, sequencer.currentPositionInBeats - 0.06)
-        sequencer.prepareToPlay()
+        whileRenderPaused {
+            sequencer.currentPositionInBeats = max(0, sequencer.currentPositionInBeats - 0.06)
+            sequencer.prepareToPlay()
+        }
         let startBeat = position
         whileRenderPaused {
             do { try sequencer.start() } catch { onError?("Couldn't start playback: \(error.localizedDescription)") }
