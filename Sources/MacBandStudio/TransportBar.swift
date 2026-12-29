@@ -23,6 +23,9 @@ struct TransportBar: View {
                 Button("Export MIDI File…") { session.exportMIDI() }
                 Button("Export Band Project…") { session.saveAs() }
                 Button("Export Audio (WAV)…") { session.exportAudio() }
+                #if os(macOS)
+                Button("Export Video (MP4)…") { session.exportVideo() }
+                #endif
             } label: {
                 HStack(spacing: 5) {
                     Text(session.project.name + (session.isDirty ? " •" : "")).font(Theme.vista(12)).lineLimit(1)
