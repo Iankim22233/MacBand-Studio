@@ -96,6 +96,87 @@ enum VideoTest {
         return 0
     }
 
+    /// Exports a movie from a project and reads it back: the pictures, the black gaps, which clip wins, the sound and its timing.
+    static func exportChecks(loud: VideoStore.Imported) {
+        let tmp = FileManager.default.temporaryDirectory
+        let tall = tmp.appendingPathComponent("videotest-tall.mov"), out = tmp.appendingPathComponent("videotest-export.mp4")
+        let white = (r: UInt8(255), g: UInt8(255), b: UInt8(255))
+        _ = wait { try await makeMovie(at: tall, colors: [white], each: 1, size: CGSize(width: 90, height: 160)) }
+        guard case .success(let impTall) = wait({ try await VideoStore.importFile(tall) }) else { check(false, "import a portrait video"); return }
+
+        // 120 bpm: the colour movie (red, green, blue, yellow a second each, with a tone) sits at 2 s, its first 0.5 s trimmed, 3 s long;
+        // a portrait clip on a lower track covers 3.5 to 4 s; a piano note sounds at 6 s, after the picture is over
+        var p = Project(); p.tempo = 120
+        var v = Track(name: "V", colorIndex: 0, kind: .audio)
+        var clip = AudioClip(name: "colours", start: 4, file: loud.audio.file, duration: 4, length: 3)
+        clip.offset = 0.5; clip.video = loud.video
+        v.audioClips = [clip]
+        var over = Track(name: "Over", colorIndex: 1, kind: .audio)
+        var cover = AudioClip(name: "tall", start: 7, file: impTall.audio.file, duration: 1, length: 0.5)
+        cover.video = impTall.video
+        over.audioClips = [cover]
+        var keys = Track(name: "Keys", colorIndex: 2)
+        var c = Clip(name: "c", start: 12, length: 4)
+        c.notes = [Note(pitch: 60, start: 0, length: 1)]
+        keys.clips = [c]
+        p.tracks = [v, over, keys]
+
+        let segs = VideoExport.segments(p, end: 7)
+        check(segs.map { $0.clip?.name ?? "-" } == ["-", "colours", "tall", "colours", "-"], "the movie is cut where the picture changes (\(segs.map { $0.clip?.name ?? "-" }))")
+
+        let s = Session()
+        s.project = p
+        s.engine.syncTracks(p.tracks)
+        SelfTest.pump(40) { s.engine.strips.count == 3 && s.engine.strips.values.allSatisfy { !$0.loading } }
+        let done = wait { try await s.renderVideo(to: out) }
+        guard case .success = done else { check(false, "the movie is exported (\(done))"); return }
+
+        let asset = AVURLAsset(url: out)
+        let info = wait { () -> (Double, CGSize) in
+            let d = try await asset.load(.duration).seconds
+            let t = try await asset.loadTracks(withMediaType: .video).first
+            return (d, try await t?.load(.naturalSize) ?? .zero)
+        }
+        guard case .success(let (seconds, size)) = info else { check(false, "the exported movie opens"); return }
+        check(seconds > 6.4 && seconds < 9.5, String(format: "it lasts as long as the song, without a long silent tail (%.2f s)", seconds))
+        check(Int(size.width) == 320 && Int(size.height) == 180, "it has the first video's size (\(Int(size.width))×\(Int(size.height)))")
+
+        let gen = AVAssetImageGenerator(asset: asset)
+        gen.requestedTimeToleranceBefore = .zero; gen.requestedTimeToleranceAfter = .zero
+        func pixel(_ t: Double, x: Double = 0.5) -> (r: Int, g: Int, b: Int)? {
+            guard case .success(let img) = wait({ try await gen.image(at: CMTime(seconds: t, preferredTimescale: 600)).image }) else { return nil }
+            var px = [UInt8](repeating: 0, count: 4)
+            let ctx = CGContext(data: &px, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            ctx.draw(img, in: CGRect(x: -Int(Double(img.width) * x), y: -img.height / 2, width: img.width, height: img.height))
+            return (Int(px[0]), Int(px[1]), Int(px[2]))
+        }
+        check(near(pixel(1.0), (0, 0, 0)) && near(pixel(1.9), (0, 0, 0)), "black before the clip starts")
+        check(near(pixel(2.2), (255, 0, 0)), "at 2.2 s the clip's red part (its trim is kept)")
+        check(near(pixel(3.0), (0, 255, 0)), "at 3.0 s green")
+        check(near(pixel(3.75), (255, 255, 255)), "where clips overlap the lower track's shows")
+        check(near(pixel(3.75, x: 0.1), (0, 0, 0)), "…a portrait video keeps its shape, with black at the sides")
+        check(near(pixel(4.3), (0, 0, 255)), "then back to the clip underneath, at the right moment (blue)")
+        check(near(pixel(5.4), (0, 0, 0)) && near(pixel(6.3), (0, 0, 0)), "black after the last clip, while the music goes on")
+
+        // the soundtrack
+        let wav = tmp.appendingPathComponent("videotest-export.wav")
+        guard let f = try? AVAudioFile(forReading: out), let buf = AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: AVAudioFrameCount(f.length)),
+              (try? f.read(into: buf)) != nil, let data = buf.floatChannelData else { check(false, "the movie has a soundtrack"); return }
+        _ = wav
+        let sr = f.processingFormat.sampleRate
+        func peak(_ from: Double, _ to: Double) -> Float {
+            var m: Float = 0
+            for i in max(0, Int(from * sr))..<max(0, min(Int(buf.frameLength), Int(to * sr))) { m = max(m, abs(data[0][i])) }
+            return m
+        }
+        check(peak(0.2, 1.9) < 0.005, String(format: "silent before the video's sound starts (%.4f)", peak(0.2, 1.9)))
+        check(peak(2.1, 4.8) > 0.1, "the video's own sound plays with its picture")
+        check(peak(6.05, 6.6) > 0.01, String(format: "the instruments are in the soundtrack (%.3f)", peak(6.05, 6.6)))
+        let onset = (0..<Int(buf.frameLength)).first { abs(data[0][$0]) > 0.05 }.map { Double($0) / sr } ?? -1
+        check(abs(onset - 2.0) < 0.03, String(format: "sound and picture are in step: the tone starts at 2 s (%.3f s)", onset))
+        s.engine.syncTracks([])
+    }
+
     static func run() -> Int32 {
         _ = NSApplication.shared
         print("== Video clips test ==")
@@ -188,6 +269,8 @@ enum VideoTest {
         }
         check(sawBlue, "while playing the picture runs on to the blue part (it started at red, 0.6 s)")
         s.transport.isPlaying = false; view.step()
+
+        exportChecks(loud: impLoud)
 
         print(failures == 0 ? "ALL VIDEO CHECKS PASSED" : "\(failures) VIDEO CHECK(S) FAILED")
         return failures == 0 ? 0 : 1

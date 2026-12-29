@@ -34,6 +34,7 @@ struct MacBandApp: App {
                 Menu("Export") {
                     Button("MIDI File…") { session.exportMIDI() }.keyboardShortcut("e")
                     Button("Audio (WAV)…") { session.exportAudio() }.keyboardShortcut("e", modifiers: [.command, .shift])
+                    Button("Video (MP4)…") { session.exportVideo() }
                     Button("Band Project…") { session.saveAs() }
                     Divider()
                     Button("Sheet Music (PDF)…") { session.exportScorePDF() }
