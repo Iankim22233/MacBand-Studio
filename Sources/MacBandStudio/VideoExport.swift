@@ -60,8 +60,9 @@ enum VideoExport {
 
     struct Failure: LocalizedError { var errorDescription: String?; init(_ m: String) { errorDescription = m } }
 
-    /// A tiny movie of one black picture, for stretches with no video.
-    private static func blackMovie() async throws -> URL {
+    /// A tiny black movie `seconds` long, for a stretch with no video at the end. Real frames throughout: one picture stretched
+    /// over the whole time is skipped past by some players.
+    private static func blackMovie(seconds: Double, fps: Double) async throws -> URL {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
         let w = try AVAssetWriter(outputURL: url, fileType: .mov)
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 64, AVVideoHeightKey: 64])
@@ -74,10 +75,12 @@ enum VideoExport {
         CVPixelBufferLockBaseAddress(buf, [])
         memset(CVPixelBufferGetBaseAddress(buf), 0, CVPixelBufferGetDataSize(buf))
         CVPixelBufferUnlockBaseAddress(buf, [])
-        while !input.isReadyForMoreMediaData { try await Task.sleep(nanoseconds: 2_000_000) }
-        adaptor.append(buf, withPresentationTime: .zero)
+        for i in 0..<max(1, Int((seconds * fps).rounded(.up))) {
+            while !input.isReadyForMoreMediaData { try await Task.sleep(nanoseconds: 2_000_000) }
+            guard adaptor.append(buf, withPresentationTime: CMTime(seconds: Double(i) / fps, preferredTimescale: 90_000)) else { break }
+        }
         input.markAsFinished()
-        w.endSession(atSourceTime: CMTime(value: 1, timescale: 10))
+        w.endSession(atSourceTime: CMTime(seconds: seconds, preferredTimescale: 90_000))
         await w.finishWriting()
         guard w.status == .completed else { throw Failure(w.error?.localizedDescription ?? "Couldn't set up the movie.") }
         return url
@@ -158,20 +161,20 @@ enum VideoExport {
         let tail = CMTimeSubtract(time(total), filled)
         var blackFile: URL?
         defer { if let b = blackFile { try? FileManager.default.removeItem(at: b) } }
+        let frameRate = Double(fps > 0 ? min(fps, 60) : 30)
         if tail.seconds > 0.001 {
-            let url = try await blackMovie()
+            let url = try await blackMovie(seconds: tail.seconds, fps: frameRate)
             blackFile = url
             let black = AVURLAsset(url: url)
             guard let t = try await black.loadTracks(withMediaType: .video).first else { throw Failure("Couldn't set up the movie.") }
-            let one = try await t.load(.timeRange)
+            let have = try await t.load(.timeRange)
             if picture.timeRange.end > filled { picture.removeTimeRange(CMTimeRange(start: filled, end: picture.timeRange.end)) }
-            try picture.insertTimeRange(one, of: t, at: filled)
-            picture.scaleTimeRange(CMTimeRange(start: filled, duration: one.duration), toDuration: tail)
+            try picture.insertTimeRange(CMTimeRange(start: have.start, duration: CMTimeMinimum(have.duration, tail)), of: t, at: filled)
         }
 
         let video = AVMutableVideoComposition()
         video.renderSize = renderSize
-        video.frameDuration = CMTime(value: 1000, timescale: CMTimeScale(((fps > 0 ? min(fps, 60) : 30) * 1000).rounded()))
+        video.frameDuration = CMTime(value: 1000, timescale: CMTimeScale((frameRate * 1000).rounded()))
         video.instructions = instructions
 
         try? FileManager.default.removeItem(at: out)
